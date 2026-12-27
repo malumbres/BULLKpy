@@ -11,8 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 - **DESeq2 as the count model.** `tl.de(method="deseq2")` and `tl.de_glm` run DESeq2 through PyDESeq2. The test suite compares
-  them with R DESeq2 1.50 for two-group, small-sample, covariate and three-group designs. Needs Python 3.12 or newer, because
-  PyDESeq2 releases before 0.6 give wrong standard errors for low-count genes; on older Python the method raises an error.
+  them with R DESeq2 1.50 for two-group, small-sample, covariate and three-group designs.
 - `tl.de(method="wilcoxon")`, a tie-corrected Mann-Whitney test with a signed statistic.
 - All differential-expression tables share the columns `gene, log2FC, se_log2, stat, pval, qval, mean_norm`.
 - `pl.oncoprint(return_data=True)` returns the plotted tables, with frequencies per gene and group.
@@ -26,6 +25,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - **`io.to_r` and `io.read_r_results`** export counts, annotations and design to R, and read DESeq2, edgeR and limma tables back.
 - `pp.one_per_patient` keeps one TCGA sample per patient.
 - `tl.de_glm` stores the samples, design matrix and size factors it used.
+
+### Requirements
+- **Python 3.12 or newer** (was 3.10). PyDESeq2 releases that run on older Python give wrong standard errors for low-count genes.
+  On Python 3.10 or 3.11, pip installs BULLKpy 0.3.0.
 
 ### Results may change
 - **`tl.de_glm` uses DESeq2 by default.** The previous model is `engine="nb_glm"`. It is approximate: its false discovery rate can exceed

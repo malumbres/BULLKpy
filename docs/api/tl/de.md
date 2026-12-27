@@ -19,7 +19,7 @@ for GSEA.
 
 | `method=` | Data | Use |
 |---|---|---|
-| `"deseq2"` | raw integer counts | DESeq2 Wald test, run by [PyDESeq2](https://github.com/scverse/PyDESeq2). Needs Python 3.12 or newer. |
+| `"deseq2"` | raw integer counts | DESeq2 Wald test, run by [PyDESeq2](https://github.com/scverse/PyDESeq2). |
 | `"wilcoxon"` | log expression | Mann-Whitney rank test. Makes no distributional assumption; needs more than a few samples per group. |
 | `"welch_ttest"` | log expression | Welch *t*-test. Fast, for exploration. |
 | `"nb_glm"` | raw counts | Built-in approximate model. Its false discovery rate can exceed the nominal level; not for reported results. |

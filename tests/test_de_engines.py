@@ -1,7 +1,6 @@
 """Differential expression: agreement with R DESeq2, the shared result columns, design checks and consumers."""
 from __future__ import annotations
 
-import sys
 import warnings
 from pathlib import Path
 
@@ -15,8 +14,7 @@ import bullkpy as bk
 
 DATA = Path(__file__).parent / "reference" / "deseq2"
 SHARED = ["gene", "log2FC", "se_log2", "stat", "pval", "qval", "mean_norm"]
-needs_deseq2 = pytest.mark.skipif(sys.version_info < (3, 12), reason="PyDESeq2 >= 0.7 needs Python 3.12")
-ALL_METHODS = [pytest.param("deseq2", marks=needs_deseq2), "wilcoxon", "welch_ttest", "nb_glm"]
+ALL_METHODS = ["deseq2", "wilcoxon", "welch_ttest", "nb_glm"]
 
 
 @pytest.fixture
@@ -50,12 +48,10 @@ def _assert_matches_r(mine, name, rel=0.01):
     assert set(r.index[r["padj"] < 0.05]) == set(mine.index[mine["qval"] < 0.05])
 
 
-@needs_deseq2
 def test_two_groups_match_r(fixture):
     _assert_matches_r(_de(fixture, "deseq2", "alpha", "beta"), "two_group")
 
 
-@needs_deseq2
 def test_four_samples_per_group_match_r(fixture):
     keep = (fixture.obs["group"] != "gamma") & (fixture.obs.groupby("group").cumcount() < 4)
     # 2% instead of 1%: with 6 residual degrees of freedom PyDESeq2's dispersions, and so its standard
@@ -63,7 +59,6 @@ def test_four_samples_per_group_match_r(fixture):
     _assert_matches_r(_de(fixture[keep.to_numpy()].copy(), "deseq2"), "small", rel=0.02)
 
 
-@needs_deseq2
 @pytest.mark.parametrize(
     "name, formula, a, b",
     [("covariates", "~ batch + purity + group", "beta", "alpha"), ("three_level", "~ group", "gamma", "beta")],
@@ -73,14 +68,12 @@ def test_designs_match_r(fixture, name, formula, a, b):
     _assert_matches_r(bk.get.de(fixture, f"group:{a}_vs_{b}", key="de_glm").set_index("gene"), name)
 
 
-@needs_deseq2
 def test_swapping_the_contrast_flips_the_sign(fixture):
     x, y = _de(fixture, "deseq2"), _de(fixture, "deseq2", "alpha", "beta")
     ok = x["stat"].notna()
     np.testing.assert_allclose(x.loc[ok, "log2FC"], -y.loc[x.index[ok], "log2FC"], atol=0.01)
 
 
-@needs_deseq2
 def test_gene_absent_from_both_groups_is_not_significant(fixture):
     bk.tl.de_glm(fixture, formula="~ group", contrast=("group", "beta", "alpha"))
     r = bk.get.de(fixture, "group:beta_vs_alpha", key="de_glm").set_index("gene")
@@ -101,7 +94,7 @@ def test_shared_columns_and_direction(fixture, method):
     assert (np.sign(r.loc[clear, "log2FC"]) == np.sign(raw[clear])).all()
 
 
-@pytest.mark.parametrize("method", [pytest.param("deseq2", marks=needs_deseq2), "welch_ttest", "nb_glm"])
+@pytest.mark.parametrize("method", ["deseq2", "welch_ttest", "nb_glm"])
 def test_se_is_on_the_log2_scale(fixture, method):
     r = _de(fixture, method).dropna(subset=["stat"])
     r = r[r["se_log2"] > 0]
@@ -139,7 +132,7 @@ def test_nb_glm_warns_and_uses_its_arguments(fixture):
     assert not np.allclose(on, weak)
 
 
-@pytest.mark.parametrize("engine", [pytest.param("deseq2", marks=needs_deseq2), "nb_glm"])
+@pytest.mark.parametrize("engine", ["deseq2", "nb_glm"])
 def test_design_errors(fixture, engine):
     def run(formula, contrast):
         bk.tl.de_glm(fixture, formula=formula, contrast=contrast, engine=engine)
@@ -157,7 +150,6 @@ def test_design_errors(fixture, engine):
         run("~ group + copy", ("group", "beta", "alpha"))
 
 
-@needs_deseq2
 def test_count_models_reject_other_values(fixture):
     with pytest.raises(ValueError, match="not integer"):
         _de(fixture, "deseq2", layer_counts="cpm")
@@ -166,7 +158,6 @@ def test_count_models_reject_other_values(fixture):
         _de(fixture, "deseq2")
 
 
-@needs_deseq2
 def test_missing_covariates_numeric_groups_and_saving(fixture, tmp_path):
     fixture.obs["mut"] = np.where(fixture.obs["group"] == "beta", 1.0, 0.0)
     fixture.obs.loc[fixture.obs_names[:2], "purity"] = np.nan
@@ -179,7 +170,6 @@ def test_missing_covariates_numeric_groups_and_saving(fixture, tmp_path):
     assert bk.get.de(back, "mut:1.0_vs_0.0")["qval"].notna().sum() > 400
 
 
-@needs_deseq2
 def test_plots_and_gsea_accept_genes_without_pvalues(fixture, tmp_path):
     res = _de(fixture, "deseq2").reset_index()
     assert res["qval"].isna().any()
@@ -211,7 +201,6 @@ def test_old_pydeseq2_is_refused(monkeypatch):
         require_pydeseq2()
 
 
-@needs_deseq2
 def test_absent_genes_are_reset_before_the_multiple_testing_correction():
     from scipy.stats import false_discovery_control
 

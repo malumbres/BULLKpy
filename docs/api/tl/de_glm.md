@@ -18,7 +18,7 @@ res = bk.get.de(adata, "Subtype:Basal_vs_Luminal")
 
 ## Engines
 
-- `engine="deseq2"` (default): DESeq2 through PyDESeq2. Needs Python 3.12 or newer.
+- `engine="deseq2"` (default): DESeq2 through PyDESeq2.
 - `engine="nb_glm"`: the approximate built-in model, the only option before 0.4. Its false discovery rate can exceed
   the nominal level.
 

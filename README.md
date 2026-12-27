@@ -33,7 +33,7 @@ https://pypi.org/project/bullkpy/
 pip install bullkpy
 ```
 
-BULLKpy requires **Python 3.10 or newer**. A plain `pip install bullkpy` installs everything the tutorials
+BULLKpy requires **Python 3.12 or newer**. A plain `pip install bullkpy` installs everything the tutorials
 need (UMAP, Leiden clustering, GSEA, survival analysis, networks). The one optional extra is
 `bullkpy[survival-ml]` for `pl.time_dependent_roc` (scikit-survival).
 

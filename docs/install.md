@@ -1,6 +1,6 @@
 # Installation
 
-BULLKpy requires **Python 3.10 or newer**.
+BULLKpy requires **Python 3.12 or newer**.
 
 ## From PyPI
 

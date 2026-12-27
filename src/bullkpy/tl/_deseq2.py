@@ -17,7 +17,7 @@ def require_pydeseq2() -> None:
     from importlib.metadata import PackageNotFoundError, version
 
     advice = (
-        "The 'deseq2' method needs PyDESeq2 >= 0.7.0, which requires Python 3.12 or newer. Earlier releases give wrong "
+        "The 'deseq2' method needs PyDESeq2 >= 0.7.0. Earlier releases give wrong "
         "standard errors for low-count genes. Install it with: pip install 'pydeseq2>=0.7.0', or export the data and "
         "run DESeq2 in R."
     )
