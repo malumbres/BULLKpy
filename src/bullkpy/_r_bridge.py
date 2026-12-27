@@ -315,7 +315,8 @@ def read_r_results(
     Returns
     -------
     pd.DataFrame
-        Columns ``gene, log2FC, se_log2, stat, pval, qval, mean_norm``, then any other columns of the file. edgeR and limma do not report a standard error, so
+        Columns ``gene, log2FC, se_log2, stat, pval, qval, mean_norm``, then any other columns of the file (with ``_R``
+        added if the name is already used). edgeR and limma do not report a standard error, so
         ``se_log2`` is missing. For edgeR, ``stat`` is the signed square root of F or LR. ``mean_norm`` is the mean of normalized
         counts for DESeq2, and counts per million (``2**logCPM`` or ``2**AveExpr``) for edgeR and limma.
     """
@@ -357,11 +358,12 @@ def read_r_results(
             res["stat"] = np.sign(res["log2FC"]) * np.sqrt(np.clip(number(test), 0, None))
     if engine != "deseq2":
         res["mean_norm"] = 2 ** res["mean_norm"]
-    extra = [c for c in raw.columns if c not in names.values() and c not in res.columns]
+    extra = [c for c in raw.columns if c not in names.values()]
     for c in extra:  # engine-specific columns (F, LR, B, gene annotation) stay after the common ones
-        as_number = pd.to_numeric(raw[c].where(~raw[c].isin(["NA", "", "NaN"])), errors="coerce")
-        text = raw[c].mask(raw[c].isin(["NA", ""]))
-        res[c] = (as_number if as_number.notna().sum() == text.notna().sum() else text).to_numpy()
+        text = raw[c].mask(raw[c].isin(["NA", "", "NaN"]))
+        as_number = pd.to_numeric(text, errors="coerce")
+        name = f"{c}_R" if c in res.columns else c  # e.g. an annotation column called "gene"
+        res[name] = (as_number if as_number.notna().sum() == text.notna().sum() else raw[c].mask(raw[c].isin(["NA", ""]))).to_numpy()
     if extra:
         info(f"{path.name}: kept additional columns {extra}")
     if res["stat"].isna().all():

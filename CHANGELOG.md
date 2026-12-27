@@ -48,8 +48,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - `tl.de_glm(add_intercept=)` was removed: models without an intercept gave a meaningless contrast.
 
 ### Fixed
+- `tl.de(method="nb_glm")` accepted negative and missing counts.
 - `pp.normalize_cpm` failed on sparse counts.
 - `pl.gene_panel_correlation_heatmap(cluster=True)`: the color bar numbers could fall outside the figure.
+- `tl.cox_univariate` counted samples with a repeated name several times; repeated names now raise an error.
 - `tl.cox_univariate` and `tl.cox_interaction` failed with an unclear error when a covariate had missing values or its name had spaces.
   Incomplete samples are now left out before quantile cut-offs are computed, and reported.
 - **p-values of very strong effects were reported as exactly 0.** The Wald p-values in `tl.de(method="nb_glm")`,

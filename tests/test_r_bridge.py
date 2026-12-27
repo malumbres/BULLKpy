@@ -116,6 +116,16 @@ def test_read_deseq2(a, tmp_path, capfd):
     assert "reversed" not in capfd.readouterr().err
 
 
+def test_additional_columns_are_kept(a, tmp_path):
+    t = _deseq2_table(a)
+    t["gene"] = [f"ENSG{i}" for i in range(len(t))]
+    t["score"] = ["NaN", "NA", *map(str, range(2, len(t)))]
+    t.to_csv(tmp_path / "r.csv")
+    res = bk.io.read_r_results(a, tmp_path / "r.csv", engine="deseq2", contrast=("type", "b", "a"))
+    assert res["gene"].tolist() == a.var_names.tolist() and res["gene_R"].iloc[3] == "ENSG3"
+    assert res["score"].dtype == float and res["score"].isna().sum() == 2
+
+
 def test_reversed_contrast_is_noticed(a, tmp_path, monkeypatch):
     import bullkpy._r_bridge as bridge
 

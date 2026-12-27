@@ -1366,6 +1366,12 @@ def _formula_term(name: str) -> str:
     return name if str(name).isidentifier() else f"`{name}`"
 
 
+def _check_unique_samples(adata: AnnData) -> None:
+    # The models align tables by sample name; a repeated name would enter a patient several times.
+    if not adata.obs_names.is_unique:
+        raise ValueError("adata.obs_names must be unique for survival models; see adata.obs_names_make_unique()")
+
+
 def _check_reserved(columns: Sequence[str], reserved: Sequence[str]) -> None:
     clash = sorted(set(map(str, columns)) & set(reserved))
     if clash:
@@ -1468,6 +1474,7 @@ def cox_univariate(
 
     if standardize and x_mode != "continuous":
         raise ValueError("standardize=True needs x_mode='continuous'")
+    _check_unique_samples(adata)
 
     obs = adata.obs
     if time_col not in obs or event_col not in obs:
@@ -1752,6 +1759,7 @@ def cox_interaction(
 
     if mode not in ("binned", "continuous"):
         raise ValueError("mode must be 'binned' or 'continuous'")
+    _check_unique_samples(adata)
 
     obs = adata.obs
 

@@ -83,6 +83,14 @@ def test_samples_without_follow_up_are_counted_as_missing(cohort):
     assert cohort.uns["cox_interaction"]["params"]["n_missing"] == 25
 
 
+def test_repeated_sample_names_are_rejected(cohort):
+    cohort.obs_names = ["p0", "p0", *cohort.obs_names[2:]]
+    with pytest.raises(ValueError, match="unique"):
+        bk.tl.cox_univariate(cohort, x_keys=["x"], **S)
+    with pytest.raises(ValueError, match="unique"):
+        bk.tl.cox_interaction(cohort, x_key="x", z_key="z", **S)
+
+
 def test_standardize_needs_a_continuous_predictor(cohort):
     with pytest.raises(ValueError, match="continuous"):
         bk.tl.cox_univariate(cohort, x_keys=["x"], x_mode="binary", standardize=True, **S)
