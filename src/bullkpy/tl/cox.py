@@ -1361,6 +1361,61 @@ def cox_fit_penalized(
 
 
 
+def _formula_term(name: str) -> str:
+    """Column name as a formula term; names with spaces or symbols are quoted."""
+    return name if str(name).isidentifier() else f"`{name}`"
+
+
+def _check_reserved(columns: Sequence[str], reserved: Sequence[str]) -> None:
+    clash = sorted(set(map(str, columns)) & set(reserved))
+    if clash:
+        raise ValueError(f"Column names {clash} are used internally by this function; rename them in adata.obs.")
+
+
+def _interaction_lrt(
+    df: pd.DataFrame,
+    *,
+    time_col: str,
+    event_col: str,
+    main: Sequence[str],
+    product: str,
+    covariates: Sequence[str] = (),
+    strata: Sequence[str] = (),
+) -> dict:
+    """
+    Likelihood-ratio test (1 df) of the product term against the main-effects model.
+
+    Both models are fitted to the same rows, without penalty and without robust variance: the test compares
+    partial likelihoods, which a penalty would distort.
+    """
+    from lifelines import CoxPHFitter
+    from lifelines.exceptions import ConvergenceError
+    from scipy.stats import chi2
+
+    base = list(main) + [_formula_term(c) for c in covariates]
+    kw = dict(duration_col=time_col, event_col=event_col, robust=False)
+    if strata:
+        kw["strata"] = list(strata)
+    cols = list(dict.fromkeys([time_col, event_col, *main, product, *covariates, *strata]))
+    out = {"n": int(len(df)), "events": int(df[event_col].sum()), "df": 1}
+    try:
+        m0 = CoxPHFitter().fit(df[cols], formula=" + ".join(base), **kw)
+        m1 = CoxPHFitter().fit(df[cols], formula=" + ".join([*base, product]), **kw)
+    except ConvergenceError as e:
+        warn(f"The interaction test could not be computed: {str(e).splitlines()[0]}")
+        return {**out, "HR": np.nan, "HR_lower_95": np.nan, "HR_upper_95": np.nan, "lr_stat": np.nan, "pval": np.nan}
+    lr = max(0.0, 2.0 * (m1.log_likelihood_ - m0.log_likelihood_))
+    s = m1.summary.loc[product]
+    return {
+        **out,
+        "HR": float(np.exp(s["coef"])),
+        "HR_lower_95": float(np.exp(s["coef lower 95%"])),
+        "HR_upper_95": float(np.exp(s["coef upper 95%"])),
+        "lr_stat": float(lr),
+        "pval": float(chi2.sf(lr, 1)),
+    }
+
+
 @renamed_kwargs(time_key="time_col", event_key="event_col", out_key="key_added")
 def cox_univariate(
     adata: AnnData,
@@ -1377,6 +1432,7 @@ def cox_univariate(
     covariates: Optional[Sequence[str]] = None,
     robust: bool = True,
     penalizer: float = 0.0,
+    standardize: bool = False,
     key_added: str = "cox_univariate_multi",
 ):
     """
@@ -1384,19 +1440,33 @@ def cox_univariate(
     Stores a combined tidy summary in `adata.uns[key_added]["summary"]`.
 
     x_mode:
-      - "continuous": predictor is used as numeric (recommended for entropy)
+      - "continuous": predictor is used as numeric (recommended for entropy). The hazard ratio is per unit of the
+        predictor, or per standard deviation with ``standardize=True``.
       - "binary": predictor is binned by quantiles (q) and only extremes are kept
 
     Stratification:
       - Use `strata="Project_ID"` for pan-cancer analyses.
 
+    standardize:
+      - If True, each continuous predictor is centered and divided by its standard deviation in the samples that are
+        fitted, so hazard ratios are per SD and can be compared between predictors. Use it for scores with a narrow
+        range (for example an entropy between 0 and 1), where "per unit" is far outside the data and gives very
+        large hazard ratios. The p-value does not change (without a penalty).
+
+    Samples with a missing value in the predictor, a covariate or the strata are left out of that model;
+    ``n_used``, ``events`` and ``n_missing`` report how many.
+
     Returns
     -------
     (results_df, models)
-        results_df: tidy DataFrame (one row per x_key + term) with HR and p
+        results_df: tidy DataFrame (one row per x_key + term) with HR, p, ``unit`` ("per unit", "per SD" or
+        "high vs low"), ``x_sd`` (SD of the predictor in the fitted samples), n_used, events and n_missing
         models: dict {x_key: CoxPHFitter}
     """
     from lifelines import CoxPHFitter
+
+    if standardize and x_mode != "continuous":
+        raise ValueError("standardize=True needs x_mode='continuous'")
 
     obs = adata.obs
     if time_col not in obs or event_col not in obs:
@@ -1419,6 +1489,8 @@ def cox_univariate(
         for s in strata_cols:
             if s not in obs:
                 raise KeyError(f"strata column {s!r} not found in adata.obs")
+
+    _check_reserved([time_col, event_col, *covariates, *strata_cols], ["x", "x_bin"])
 
     # base frame (shared)
     base_cols = [time_col, event_col] + covariates + strata_cols
@@ -1443,13 +1515,17 @@ def cox_univariate(
 
     for x_key in x_keys:
         df = base.join(obs[[x_key]], how="inner")
-        df = df.replace([np.inf, -np.inf], np.nan).dropna(subset=[x_key])
+        n_eligible = len(df)
+        df = df.replace([np.inf, -np.inf], np.nan).dropna(subset=[x_key, *covariates, *strata_cols])
+        n_missing = n_eligible - len(df)
+        if n_missing:
+            info(f"cox_univariate: {x_key}: {n_missing} of {n_eligible} samples left out (missing values)")
 
         if x_mode == "continuous":
             df["x"] = df[x_key].astype(float)
             df_used = df.dropna(subset=["x"]).copy()
             term = "x"
-            formula_terms = ["x"] + covariates
+            formula_terms = ["x"] + [_formula_term(c) for c in covariates]
 
         elif x_mode == "binary":
             x = df[x_key].astype(float)
@@ -1473,7 +1549,7 @@ def cox_univariate(
             df_used = df.dropna(subset=["x_bin"]).copy()
             df_used["x_bin"] = df_used["x_bin"].astype(int)
             term = "x_bin"
-            formula_terms = ["x_bin"] + covariates
+            formula_terms = ["x_bin"] + [_formula_term(c) for c in covariates]
 
         else:
             raise ValueError("x_mode must be 'continuous' or 'binary'")
@@ -1484,7 +1560,18 @@ def cox_univariate(
             s0 = strata_cols[0]
             counts = df_used[s0].astype("string").value_counts()
             keep_levels = counts[counts >= min_per_stratum].index
-            df_used = df_used[df_used[s0].astype("string").isin(keep_levels)]
+            df_used = df_used[df_used[s0].astype("string").isin(keep_levels)].copy()
+
+        x_sd = float(df_used[x_key].astype(float).std())
+        unit = "high vs low" if x_mode == "binary" else ("per SD" if standardize else "per unit")
+        constant = not (np.isfinite(x_sd) and x_sd > 0)
+        if standardize and not constant:
+            df_used["x"] = (df_used["x"] - df_used["x"].mean()) / x_sd
+        elif x_mode == "continuous" and 0 < x_sd < 0.1:
+            info(
+                f"cox_univariate: {x_key} has SD {x_sd:.3g}, so a hazard ratio per unit lies far outside the data; "
+                "consider standardize=True"
+            )
 
         # fit
         cph = CoxPHFitter(penalizer=penalizer)
@@ -1497,8 +1584,8 @@ def cox_univariate(
         if strata_cols:
             fit_kwargs["strata"] = strata_cols
 
-        # need at least some events
-        if df_used.shape[0] < 30 or df_used[event_col].sum() < 5:
+        # need at least some events, and a predictor that varies
+        if df_used.shape[0] < 30 or df_used[event_col].sum() < 5 or constant:
             # store NA row and skip model
             all_rows.append({
                 "x_key": x_key,
@@ -1510,6 +1597,9 @@ def cox_univariate(
                 "p": np.nan,
                 "n_used": int(df_used.shape[0]),
                 "events": int(df_used[event_col].sum()),
+                "unit": unit,
+                "x_sd": x_sd,
+                "n_missing": n_missing,
             })
             continue
 
@@ -1538,6 +1628,9 @@ def cox_univariate(
             "p": pval,
             "n_used": int(df_used.shape[0]),
             "events": int(df_used[event_col].sum()),
+            "unit": unit,
+            "x_sd": x_sd,
+            "n_missing": n_missing,
         })
 
     results_df = pd.DataFrame(all_rows)
@@ -1556,6 +1649,7 @@ def cox_univariate(
             "covariates": covariates,
             "robust": robust,
             "penalizer": penalizer,
+            "standardize": standardize,
         },
         "summary": results_df,
     }
@@ -1580,14 +1674,18 @@ def cox_interaction(
     covariates: Optional[Sequence[str]] = None,
     robust: bool = True,
     penalizer: float = 0.0,
+    mode: Literal["binned", "continuous"] = "binned",
     key_added: str = "cox_interaction",
 ):
     """
-    Fit Cox proportional hazards model with an interaction term:
-        x_bin + z_bin + x_bin:z_bin
-    optionally stratified (e.g., by tumor type Project_ID).
+    Fit a Cox proportional hazards model with an interaction term, optionally stratified
+    (e.g., by tumor type Project_ID), and test the interaction with a likelihood-ratio test.
 
-    Binning (default):
+    ``mode="continuous"`` keeps every sample and is the better test: x and z are centered and divided by their SD, and
+    the model is ``x_std + z_std + x_z``, with ``x_z`` their product. With `groupby`, values are centered within each
+    group and divided by the pooled within-group SD, so differences between groups (tumor types) do not enter.
+
+    ``mode="binned"`` (default) compares low and high samples with ``x_bin + z_bin + x_z``:
       - Define x_bin and z_bin using quantiles (q[0], q[1]).
       - Keep only extremes (low/high) by default.
 
@@ -1603,7 +1701,8 @@ def cox_interaction(
     z_key
         Modifier variable (e.g., heterogeneity).
     groupby
-        Grouping key used when binning='within_group'. Often same as tumor type.
+        Grouping key used when binning='within_group', and for centering in continuous mode.
+        Often same as tumor type.
     strata
         Column name or list of column names used for Cox stratification.
         Use "Project_ID" for tumor-type stratification.
@@ -1623,7 +1722,9 @@ def cox_interaction(
     robust
         Use robust variance estimates (recommended for TCGA).
     penalizer
-        L2 penalizer for CoxPHFitter (helps with collinearity).
+        L2 penalizer for CoxPHFitter (helps with collinearity). Not used in the interaction test.
+    mode
+        "binned" or "continuous"; `q`, `binning` and `keep` apply to "binned" only.
     key_added
         Store results in `adata.uns[key_added]`.
 
@@ -1634,14 +1735,22 @@ def cox_interaction(
 
     Notes
     -----
-    Model formula: x_bin + z_bin + x_bin:z_bin [+ covariates]
-    Interpretation:
-      - x_bin: effect of x when z_bin==0 (low)
-      - z_bin: effect of z when x_bin==0 (low)
-      - interaction: additional effect when both high
+    `adata.uns[key_added]` holds the model summary and ``"interaction_test"``: the interaction hazard ratio with its
+    confidence interval, the likelihood-ratio statistic, the p-value, n and events. Report this test for the
+    interaction; it compares models with and without the product term on the same samples, without penalty or robust
+    variance.
+
+    The interaction is on the multiplicative hazard scale: a hazard ratio above 1 means that the joint effect is
+    larger than the product of the separate effects. x (or z) alone is the effect when the other variable is low
+    (binned) or at its mean (continuous).
+
+    Samples with a missing value in any model variable are left out.
     """
     # lazy import to keep dependency optional until used
     from lifelines import CoxPHFitter
+
+    if mode not in ("binned", "continuous"):
+        raise ValueError("mode must be 'binned' or 'continuous'")
 
     obs = adata.obs
 
@@ -1650,8 +1759,10 @@ def cox_interaction(
         if k not in obs:
             raise KeyError(f"{k!r} not found in adata.obs")
 
-    if binning == "within_group" and groupby not in obs:
+    if mode == "binned" and binning == "within_group" and groupby not in obs:
         raise KeyError(f"{groupby!r} not found in adata.obs (required for binning='within_group')")
+    if mode == "continuous" and groupby is not None and groupby not in obs:
+        raise KeyError(f"{groupby!r} not found in adata.obs")
 
     covariates = list(covariates) if covariates is not None else []
     for c in covariates:
@@ -1659,23 +1770,26 @@ def cox_interaction(
             raise KeyError(f"covariate {c!r} not found in adata.obs")
 
     # Build dataframe
-    cols = [time_col, event_col, x_key, z_key] + covariates
-    if isinstance(strata, str):
-        if strata is not None:
-            cols += [strata]
-    elif strata is not None:
-        cols += list(strata)
-    if binning == "within_group":
+    strata_cols = [] if strata is None else [strata] if isinstance(strata, str) else list(strata)
+    cols = [time_col, event_col, x_key, z_key] + covariates + strata_cols
+    if groupby is not None and (mode == "continuous" or binning == "within_group"):
         cols += [groupby]
+    cols = list(dict.fromkeys(cols))  # groupby and strata are often the same column
+    _check_reserved(cols, ["x_bin", "z_bin", "x_std", "z_std", "x_z"])
 
     df = obs[cols].copy()
-    df = df.replace([np.inf, -np.inf], np.nan).dropna(subset=[time_col, event_col, x_key, z_key])
+    df = df.replace([np.inf, -np.inf], np.nan).dropna(subset=[time_col, event_col])
+    n_eligible = int((df[time_col].astype(float) > 0).sum())
+    df = df.dropna(subset=cols)
 
     # Coerce event to 0/1
     df[event_col] = df[event_col].astype(float).astype(int)
 
     # Keep positive time
-    df = df[df[time_col].astype(float) > 0]
+    df = df[df[time_col].astype(float) > 0].copy()
+    n_missing = n_eligible - len(df)
+    if n_missing:
+        info(f"cox_interaction: {n_missing} of {n_eligible} samples left out (missing values)")
 
     # --- Binning helpers
     def _bin_extremes(s: pd.Series, lo: float, hi: float) -> pd.Series:
@@ -1684,56 +1798,69 @@ def cox_interaction(
         out[s >= hi] = 1.0
         return out
 
-    if binning == "global":
-        x_lo, x_hi = df[x_key].quantile(q[0]), df[x_key].quantile(q[1])
-        z_lo, z_hi = df[z_key].quantile(q[0]), df[z_key].quantile(q[1])
-        df["x_bin"] = _bin_extremes(df[x_key], x_lo, x_hi)
-        df["z_bin"] = _bin_extremes(df[z_key], z_lo, z_hi)
+    if mode == "binned":
+        if binning == "global":
+            x_lo, x_hi = df[x_key].quantile(q[0]), df[x_key].quantile(q[1])
+            z_lo, z_hi = df[z_key].quantile(q[0]), df[z_key].quantile(q[1])
+            df["x_bin"] = _bin_extremes(df[x_key], x_lo, x_hi)
+            df["z_bin"] = _bin_extremes(df[z_key], z_lo, z_hi)
 
-    elif binning == "within_group":
-        df["x_bin"] = np.nan
-        df["z_bin"] = np.nan
-        for g, idx in df.groupby(groupby, observed=False).groups.items():
-            idx = list(idx)
-            sub = df.loc[idx]
-            if sub.shape[0] < 10:
-                continue
-            x_lo, x_hi = sub[x_key].quantile(q[0]), sub[x_key].quantile(q[1])
-            z_lo, z_hi = sub[z_key].quantile(q[0]), sub[z_key].quantile(q[1])
-            df.loc[idx, "x_bin"] = _bin_extremes(sub[x_key], x_lo, x_hi)
-            df.loc[idx, "z_bin"] = _bin_extremes(sub[z_key], z_lo, z_hi)
+        elif binning == "within_group":
+            df["x_bin"] = np.nan
+            df["z_bin"] = np.nan
+            for g, idx in df.groupby(groupby, observed=False).groups.items():
+                idx = list(idx)
+                sub = df.loc[idx]
+                if sub.shape[0] < 10:
+                    continue
+                x_lo, x_hi = sub[x_key].quantile(q[0]), sub[x_key].quantile(q[1])
+                z_lo, z_hi = sub[z_key].quantile(q[0]), sub[z_key].quantile(q[1])
+                df.loc[idx, "x_bin"] = _bin_extremes(sub[x_key], x_lo, x_hi)
+                df.loc[idx, "z_bin"] = _bin_extremes(sub[z_key], z_lo, z_hi)
+        else:
+            raise ValueError("binning must be one of {'global','within_group'}")
+
+        if keep == "extremes":
+            df = df.dropna(subset=["x_bin", "z_bin"])
+        elif keep != "all":
+            raise ValueError("keep must be 'extremes' or 'all'")
+
+        df["x_bin"] = df["x_bin"].astype(int)
+        df["z_bin"] = df["z_bin"].astype(int)
+        df["x_z"] = (df["x_bin"] * df["z_bin"]).astype(int)
+        main = ["x_bin", "z_bin"]
     else:
-        raise ValueError("binning must be one of {'global','within_group'}")
-
-    if keep == "extremes":
-        df = df.dropna(subset=["x_bin", "z_bin"])
-    elif keep != "all":
-        raise ValueError("keep must be 'extremes' or 'all'")
-
-    df["x_bin"] = df["x_bin"].astype(int)
-    df["z_bin"] = df["z_bin"].astype(int)
-    df["x_z"] = (df["x_bin"] * df["z_bin"]).astype(int)
+        main = ["x_std", "z_std"]
 
     # Filter strata with too few samples (after binning)
-    if strata is not None:
-        if isinstance(strata, str):
-            strata_cols = [strata]
-        else:
-            strata_cols = list(strata)
-
-        # drop rows with missing strata values
-        df = df.dropna(subset=strata_cols)
-
+    if strata_cols:
         # enforce min samples per stratum (based on first stratum col)
         # (Simple rule: keep strata levels with >= min_per_stratum)
         s0 = strata_cols[0]
         counts = df[s0].astype("string").value_counts()
         keep_levels = counts[counts >= min_per_stratum].index
-        df = df[df[s0].astype("string").isin(keep_levels)]
+        df = df[df[s0].astype("string").isin(keep_levels)].copy()
+
+    scale = None
+    if mode == "continuous":
+        # Scaled after all filters, on the samples that are fitted
+        scale = {}
+        for name, key in (("x_std", x_key), ("z_std", z_key)):
+            v = df[key].astype(float)
+            if groupby is None:
+                centered, dof = v - v.mean(), len(v) - 1
+            else:
+                g = df[groupby].astype(str)
+                centered, dof = v - v.groupby(g).transform("mean"), len(v) - g.nunique()
+            sd = float(np.sqrt((centered**2).sum() / dof)) if dof > 0 else 0.0
+            if not sd > 0:
+                raise ValueError(f"{key!r} does not vary in the {len(v)} samples that can be fitted")
+            df[name] = centered / sd
+            scale[key] = sd
+        df["x_z"] = df["x_std"] * df["z_std"]
 
     # --- Model formula
-    terms = ["x_bin", "z_bin", "x_z"] + covariates
-    formula = " + ".join(terms)
+    formula = " + ".join([*main, "x_z", *(_formula_term(c) for c in covariates)])
 
     # Fit Cox
     cph = CoxPHFitter(penalizer=penalizer)
@@ -1743,19 +1870,22 @@ def cox_interaction(
         formula=formula,
         robust=robust,
     )
-    if strata is not None:
-        fit_kwargs["strata"] = [strata] if isinstance(strata, str) else list(strata)
-
+    if strata_cols:
+        fit_kwargs["strata"] = strata_cols
 
     # ---- critical lifelines fix: reset index + cast strata col(s) to str
     df = df.reset_index(drop=True)
-    if strata is not None:
-        strata_cols = fit_kwargs["strata"]
-        for s in strata_cols:
-            if s in df.columns:
-                df[s] = df[s].astype(str)
+    for s in strata_cols:
+        df[s] = df[s].astype(str)
 
     cph.fit(df, **fit_kwargs)
+    test = _interaction_lrt(
+        df, time_col=time_col, event_col=event_col, main=main, product="x_z", covariates=covariates, strata=strata_cols
+    )
+    info(
+        f"cox_interaction: interaction HR {test['HR']:.2f} (95% CI {test['HR_lower_95']:.2f}-{test['HR_upper_95']:.2f}), "
+        f"likelihood-ratio p={test['pval']:.3g}, n={test['n']}, events={test['events']}"
+    )
 
     # Store summary in adata.uns
     summ = cph.summary.copy()
@@ -1772,14 +1902,19 @@ def cox_interaction(
             "z_key": z_key,
             "groupby": groupby,
             "strata": strata,
-            "q": q,
-            "binning": binning,
-            "keep": keep,
+            "mode": mode,
+            "q": q if mode == "binned" else None,
+            "binning": binning if mode == "binned" else None,
+            "keep": keep if mode == "binned" else None,
+            "sd": scale,
             "covariates": covariates,
             "robust": robust,
             "penalizer": penalizer,
             "n_used": int(df.shape[0]),
+            "events": int(df[event_col].sum()),
+            "n_missing": n_missing,
         },
+        "interaction_test": test,
         "summary": summ,
     }
 

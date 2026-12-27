@@ -297,7 +297,9 @@ def _place_clustermap_colorbar(g, *, width_in: float = 0.16, gap_in: float = 0.1
     w = width_in / fig_w
     g.cax.set_position([x0, hm.y0 + 0.10 * hm.height, w, 0.55 * hm.height])
 
-    needed = x0 + w + 0.05 / fig_w  # in old figure fractions
+    # The bar's own tick labels count too; their width depends on the font size in use.
+    bar_right = fig.transFigure.inverted().transform(g.cax.get_tightbbox(renderer).get_points())[1, 0]
+    needed = max(x0 + w, bar_right) + 0.05 / fig_w  # in old figure fractions
     if needed > 1.0:
         scale = needed
         fig.set_size_inches(fig_w * scale, fig.get_size_inches()[1])

@@ -16,6 +16,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - `tl.de(method="wilcoxon")`, a tie-corrected Mann-Whitney test with a signed statistic.
 - All differential-expression tables share the columns `gene, log2FC, se_log2, stat, pval, qval, mean_norm`.
 - `pl.oncoprint(return_data=True)` returns the plotted tables, with frequencies per gene and group.
+- **`tl.cox_univariate(standardize=True)`** gives hazard ratios per standard deviation. The table has new columns `unit`, `x_sd` and
+  `n_missing`, and a message appears when a predictor's range makes "per unit" hazard ratios meaningless.
+- **`tl.cox_interaction` tests the interaction with a likelihood-ratio test**, stored in `adata.uns[key]["interaction_test"]`.
+  `mode="continuous"` uses all samples instead of the lowest and highest quantiles.
+- `pl.km_2x2_interaction(interaction_p=True)` prints the interaction p-value.
+- `pp.one_per_patient` keeps one TCGA sample per patient.
 - `tl.de_glm` stores the samples, design matrix and size factors it used.
 
 ### Results may change
@@ -31,10 +37,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Changed
 - `tl.de()` without `method=` still runs Welch's *t*-test, with a `FutureWarning` asking for an explicit choice.
+- `pl.km_2x2_interaction` labels its log-rank p-value "any difference among four groups"; it is not a test of the interaction.
 - `tl.gsea_preranked` ranks by `stat` by default and reports how many genes had no value.
 - `tl.de_glm(add_intercept=)` was removed: models without an intercept gave a meaningless contrast.
 
 ### Fixed
+- `pl.gene_panel_correlation_heatmap(cluster=True)`: the color bar numbers could fall outside the figure.
+- `tl.cox_univariate` and `tl.cox_interaction` failed with an unclear error when a covariate had missing values or its name had spaces.
+  Incomplete samples are now left out before quantile cut-offs are computed, and reported.
 - **p-values of very strong effects were reported as exactly 0.** The Wald p-values in `tl.de(method="nb_glm")`,
   `tl.de_glm`, `tl.cox_multivariate(backend="statsmodels")` and the `batch_mode="meta"` correlation were computed as
   `2 * (1 - cdf(|z|))`, which rounds to 0 once |z| exceeds about 8. They now use `2 * sf(|z|)`, so p-values stay

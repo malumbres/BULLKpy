@@ -461,7 +461,17 @@ def test_dotplot_small_figsize_grows_and_titles_can_be_omitted(caplog):
     plt.close("all")
 
 
-def test_clustered_gene_panel_colorbar_clears_long_row_labels(adata):
+@pytest.mark.parametrize("styled", [False, True])
+def test_clustered_gene_panel_colorbar_clears_long_row_labels(adata, styled):
+    import matplotlib as mpl
+
+    from bullkpy.pl._style import set_style
+
+    # Most plotting functions leave BULLKpy's (larger) font sizes set, so test with and without them.
+    mpl.rcdefaults()
+    mpl.use("Agg")
+    if styled:
+        set_style()
     names = [f"A_VERY_LONG_GENE_NAME_{i:03d}" for i in range(adata.n_vars)]
     adata.var_names = names
     dfC, fig, g = bk.pl.gene_panel_correlation_heatmap(adata, genes=names[:8], cluster=True, show=False)
