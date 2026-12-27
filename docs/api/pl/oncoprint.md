@@ -27,15 +27,18 @@ Example Oncoprint for mutations in the selected genes
 ## What it does
 
 **Mutation panel (main oncoprint)**  
-Reads a binary mutation matrix from adata.obs[mut_cols].  
-- Each column in mut_cols should encode mutation status for a gene/feature across samples (0/1).        
+Reads mutation calls from adata.obs[mut_cols], with three states:  
+- 1 = mutated, 0 = sequenced and wild type, missing (`NaN`) = not called. Any other value raises an error.  
+- Do not fill missing calls with 0: a sample that was not sequenced is not wild type.  
 Plots a grid:  
 - Rows = genes/features (from mut_cols)
 - Columns = samples
 - Black (by default) = mutated (1)
 - White (by default) = wild-type (0).  
+- Blue-gray (by default) = not called.  
 	
-Adds a frequency bar at the right: per-gene mutation frequency across displayed samples.  
+Adds a frequency bar at the right: mutated / called samples per gene, with the number of called samples. It is computed
+before any sample is left out of the drawing, so `drop_all_wt` and `max_samples` do not change it.  
 
 **Group strip (optional)**.   
 
@@ -47,7 +50,7 @@ If groupby is provided and group_blocks=True, a colored strip is drawn on top:
 **Expression tracks (optional)**.  
 
 If expr_genes is provided:   
-- Extracts expression for those genes (from layer if present, else adata.X).
+- Extracts expression for those genes from `layer`.
 - Adds an expression heatmap below the mutation panel.
 - If expr_zscore=True, expression is z-scored per gene across samples before plotting.
 
@@ -69,12 +72,15 @@ Names of adata.obs columns encoding mutation status (expected 0/1 or boolean-lik
 Optional genes to show as an expression heatmap track under the mutation panel.   
 
 **layer**: str | None.  
-Expression layer used for expr_genes (default "log1p_cpm"). If missing, falls back to adata.X.    
+Expression layer used for expr_genes (default "log1p_cpm"). A missing layer raises an error.    
 
 #### Ordering and filtering. 
 
 **drop_all_wt**: bool. 
-If True, removes samples with no mutations in any of mut_cols. Raises if none remain.  
+If True, leaves out samples that were called and have no mutation in any of mut_cols. Raises if none remain.  
+
+**drop_uncalled**: bool.  
+If True (default), leaves out samples without a call in any of mut_cols.  
 
 **sort_genes**: bool.   
 If True, sorts genes by mutation frequency (most frequent first).    
@@ -155,19 +161,13 @@ If True, calls plt.show().
 - fig: matplotlib.figure.Figure
 - ax: matplotlib.axes.Axes. 
 The main mutation-panel axis.  
+- with `return_data=True`, also a dict with the plotted tables: `mutations`, `expression`, `groups` and `frequency`.  
 
 ## Raises
 - KeyError if groupby is set but not present in adata.obs.
 - ValueError if drop_all_wt=True and no samples have any mutations in mut_cols.  
 
-(Other helper functions may raise if mutation columns are not interpretable as binary.). 
-
-##Expected input format for mut_cols
-
-Each mut_cols entry should be an obs column representing mutation status per sample, e.g.:
-- integers: 0/1
-- booleans: False/True
-- string-ish encodings are not recommended unless _binary_from_obs supports them.  
+- ValueError if a mutation column holds anything other than 1, 0 or a missing value.  
 
 ## Examples
 

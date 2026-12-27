@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   PyDESeq2 releases before 0.6 give wrong standard errors for low-count genes; on older Python the method raises an error.
 - `tl.de(method="wilcoxon")`, a tie-corrected Mann-Whitney test with a signed statistic.
 - All differential-expression tables share the columns `gene, log2FC, se_log2, stat, pval, qval, mean_norm`.
+- `pl.oncoprint(return_data=True)` returns the plotted tables, with frequencies per gene and group.
 - `tl.de_glm` stores the samples, design matrix and size factors it used.
 
 ### Results may change
@@ -22,6 +23,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   the nominal level, and it now warns about this.
 - `tl.de(method="nb_glm")` ignored `shrink_dispersion` and `prior_df`; it now uses them. Results with the default values are the same.
 - `tl.de_glm` drops samples with missing covariates and raises an error for misspelled contrast levels, which were taken as the reference.
+- **`pl.oncoprint` no longer draws missing mutation calls as wild type**, and its bars show mutated / called samples. Before, missing
+  calls counted as wild type and the bars used only the samples left after `drop_all_wt` (TP53 in TCGA lung: 87% instead of 67%).
+  Values other than 1, 0 or missing, unknown sort options and missing expression layers now raise an error.
 - `pl.heatmap_de(sort_by="log2FC" or "t", mode="down")` showed the weakest down-regulated genes; it now shows the strongest.
 - `pl.ma` uses the mean over both groups for Welch results, not the mean of one group.
 

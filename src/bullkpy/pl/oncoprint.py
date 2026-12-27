@@ -5,15 +5,16 @@ from typing import Sequence, Literal
 
 import numpy as np
 import pandas as pd
-import scipy.sparse as sp
 import matplotlib.pyplot as plt
 import matplotlib as mpl
 from matplotlib.gridspec import GridSpec
 import anndata as ad
 
 from ._style import set_style
-from ..logging import warn
+from ..logging import info, warn
+from .._matrix import get_matrix as _get_matrix
 from .._genes import gene_loc as _gene_loc
+from .._compat import group_labels as _group_labels
 from ._style import _savefig
 
 
@@ -27,42 +28,49 @@ def _get_expr_matrix(
     if missing:
         raise KeyError(f"Genes not in adata.var_names (first 10): {missing[:10]}")
 
-    X = adata.layers[layer] if (layer is not None and layer in adata.layers) else adata.X
-    gidx = [_gene_loc(adata, g) for g in genes]
-    M = X[:, gidx].toarray() if sp.issparse(X) else np.asarray(X[:, gidx], dtype=float)
+    X = _get_matrix(adata, layer)  # a missing layer raises instead of falling back to adata.X
+    M = X[:, [_gene_loc(adata, g) for g in genes]]
     return pd.DataFrame(M, index=adata.obs_names.astype(str), columns=[str(g) for g in genes])
 
 
-def _binary_from_obs(adata: ad.AnnData, cols: Sequence[str]) -> pd.DataFrame:
+_CALLS = {"1": 1.0, "1.0": 1.0, "true": 1.0, "0": 0.0, "0.0": 0.0, "false": 0.0}
+_MISSING_TEXT = {"", "nan", "na", "<na>", "none"}
+
+
+def _mutation_calls(adata: ad.AnnData, cols: Sequence[str]) -> pd.DataFrame:
+    """Samples x genes: 1 mutated, 0 called and wild type, NaN not called. Other values raise."""
     miss = [c for c in cols if c not in adata.obs.columns]
     if miss:
         raise KeyError(f"Mutation columns not found in adata.obs (first 10): {miss[:10]}")
+    if len(set(cols)) != len(cols):
+        raise ValueError("mut_cols contains duplicates")
 
-    df = adata.obs[list(cols)].copy()
-    out = pd.DataFrame(index=df.index.astype(str))
+    out = {}
     for c in cols:
-        s = df[c]
-        if str(s.dtype) == "bool":
-            v = s.astype(int)
-        else:
-            x = pd.to_numeric(s, errors="coerce")
-            if x.isna().mean() > 0.2:
-                v = (
-                    s.astype(str)
-                    .str.lower()
-                    .map({"1": 1, "0": 0, "true": 1, "false": 0})
-                    .fillna(0)
-                    .astype(int)
-                )
-            else:
-                v = x.fillna(0).astype(int)
-        out[c] = v.clip(lower=0, upper=1).astype(int)
-    return out
+        s = adata.obs[c]
+        text = s.astype(object).where(s.notna(), "").map(lambda v: str(v).strip().lower())
+        called = ~text.isin(_MISSING_TEXT)
+        bad = sorted(set(text[called]) - set(_CALLS))
+        if bad:
+            raise ValueError(
+                f"Column {c!r} must hold 1 (mutated), 0 (wild type) or a missing value (not called); found {bad[:5]}"
+            )
+        out[c] = text.map(_CALLS).to_numpy(dtype=float)
+    return pd.DataFrame(out, index=adata.obs_names.astype(str))
 
 
-def _sort_genes_by_freq(mut_samp_x_gene: pd.DataFrame) -> list[str]:
-    freq = mut_samp_x_gene.mean(axis=0).sort_values(ascending=False)
-    return freq.index.astype(str).tolist()
+def _frequency_table(calls: pd.DataFrame, groups: pd.Series | None) -> pd.DataFrame:
+    """Mutated and called samples per gene, overall ("all") and per group."""
+    sets = [("all", calls)]  # a list, because a group may itself be called "all"
+    if groups is not None:
+        sets += [(str(g), calls.loc[(groups == g).to_numpy()]) for g in pd.unique(groups)]
+    rows = []
+    for name, d in sets:
+        mutated, called = d.sum(axis=0), d.notna().sum(axis=0)
+        for gene in d.columns:
+            n = int(called[gene])
+            rows.append((name, gene, int(mutated[gene]), n, float(mutated[gene]) / n if n else np.nan))
+    return pd.DataFrame(rows, columns=["group", "gene", "mutated", "called", "frequency"])
 
 
 def _sort_samples_mutation_first(mut_samp_x_gene: pd.DataFrame, gene_order: Sequence[str]) -> pd.Index:
@@ -72,8 +80,9 @@ def _sort_samples_mutation_first(mut_samp_x_gene: pd.DataFrame, gene_order: Sequ
       then within those, mutants in gene_order[1] are left, etc.
     Equivalent to lex sort on the mutation bit-vectors (mutants first).
     """
-    M = mut_samp_x_gene.loc[:, list(gene_order)].to_numpy(dtype=int)  # (n_samples x n_genes)
-    burden = M.sum(axis=1)
+    calls = mut_samp_x_gene.loc[:, list(gene_order)].to_numpy(dtype=float)  # (n_samples x n_genes)
+    burden = np.nansum(calls, axis=1)
+    M = np.where(np.isnan(calls), -1, calls).astype(int)  # mutated, then wild type, then not called
 
     # lexsort: last key is primary, so build keys reversed.
     # We want: gene0 mut first, then gene1 mut first, ... and higher burden first.
@@ -141,10 +150,12 @@ def oncoprint(
     group_order: Sequence[str] | None = None,
     group_blocks: bool = True,
     within_group_sort: Literal["mut_first", "burden", "none"] = "mut_first",
+    drop_uncalled: bool = True,
     # styling
     show_sample_labels: bool = False,
     mut_color: str = "#222222",
     wt_color: str = "#FFFFFF",
+    na_color: str = "#A9BCD3",
     grid_color: str = "0.85",
     expr_cmap: str = "viridis",
     expr_vmin: float | None = None,
@@ -162,44 +173,99 @@ def oncoprint(
     max_pixels: int = 60000,            # keep < 2^16 per dimension
     save: str | Path | None = None,
     show: bool = True,
+    return_data: bool = False,
 ):
     """
-    Binary oncoprint (mut vs wt) from adata.obs 0/1 columns.
-    Implements mutation-first sample ordering and optional group blocks.
+    Oncoprint from mutation columns of ``adata.obs``, with optional expression tracks.
+
+    Parameters
+    ----------
+    mut_cols
+        Columns with 1 (mutated), 0 (sequenced and wild type) or a missing value (not called).
+        Missing calls get their own color and are never counted as wild type.
+    expr_genes, layer, expr_zscore
+        Genes drawn as a heatmap below the mutations, and the layer they come from. Z-scores are
+        computed over the samples shown.
+    drop_all_wt
+        Leave out samples with at least one call and no mutation in `mut_cols`.
+    drop_uncalled
+        Leave out samples without any call.
+    groupby, group_order, group_blocks
+        Draw samples in blocks. Samples without a group, or whose group is not in `group_order`,
+        are left out.
+    sort_samples, within_group_sort
+        ``"mut_first"``, ``"burden"`` (number of mutated genes) or ``"none"``; the second applies
+        inside group blocks.
+    return_data
+        Also return the plotted values.
+
+    Returns
+    -------
+    ``(fig, ax)``, or ``(fig, ax, data)`` with ``return_data=True``. ``data`` holds the tables
+    ``"mutations"`` and ``"expression"`` in plotting order, ``"groups"``, and ``"frequency"``
+    (mutated and called samples per gene, overall and per group).
+
+    Notes
+    -----
+    The bars show mutated / called samples. They are computed before `drop_all_wt`,
+    `drop_uncalled` and `max_samples` remove any sample, so they do not depend on what is drawn.
     """
+    for name, value in (("sort_samples", sort_samples), ("within_group_sort", within_group_sort)):
+        if value not in ("mut_first", "burden", "none"):
+            raise ValueError(f"{name} must be 'mut_first', 'burden' or 'none', not {value!r}")
     set_style()
 
     # --- NEW: global font control for this figure ---
     fontsize = float(fontsize)
 
-    mut = _binary_from_obs(adata, mut_cols)  # (samples x genes)
-    mut.index = mut.index.astype(str)
+    mut = _mutation_calls(adata, mut_cols)  # samples x genes: 1, 0 or NaN
+    if not mut.index.is_unique:
+        raise ValueError("adata.obs_names must be unique")
 
-    # drop all-wt samples (C)
-    if drop_all_wt:
-        keep = mut.sum(axis=1) > 0
-        mut = mut.loc[keep]
-        if mut.shape[0] == 0:
-            raise ValueError("After drop_all_wt=True, no samples have any mutations in mut_cols.")
+    groups = None
+    if groupby is not None:
+        if groupby not in adata.obs.columns:
+            raise KeyError(f"groupby='{groupby}' not found in adata.obs")
+        groups = _group_labels(adata.obs[groupby])
+        groups.index = mut.index
+        ok = groups.notna()
+        if group_order is not None:
+            ok &= groups.isin([str(x) for x in group_order])
+        if not ok.all():
+            info(f"Oncoprint: left out {int((~ok).sum())} samples without a {groupby!r} group to show.")
+            mut, groups = mut.loc[ok.to_numpy()], groups.loc[ok.to_numpy()]
+    if mut.empty:
+        raise ValueError("No samples to show.")
 
-    # gene order (B)
+    # frequencies use every sample with a call, before any sample is left out of the drawing
+    frequency = _frequency_table(mut, groups)
+    overall = frequency[frequency["group"].eq("all").to_numpy()].head(mut.shape[1]).set_index("gene")
     if sort_genes:
-        gene_order = _sort_genes_by_freq(mut)
+        gene_order = overall["frequency"].sort_values(ascending=False, kind="stable", na_position="last").index.tolist()
         mut = mut[gene_order]
     else:
         gene_order = list(mut.columns)
+    overall = overall.loc[gene_order]
+
+    called, mutated = mut.notna().any(axis=1), mut.sum(axis=1) > 0
+    n_uncalled = int((~called).sum())
+    keep = pd.Series(True, index=mut.index)
+    if drop_uncalled:
+        keep &= called
+        if n_uncalled:
+            info(f"Oncoprint: left out {n_uncalled} samples without mutation calls.")
+    if drop_all_wt:
+        keep &= mutated | ~called
+    if not keep.any():
+        raise ValueError("No samples left to draw: none has a mutation in mut_cols. Try drop_all_wt=False.")
+    mut = mut.loc[keep]
 
     # sample cap
     if max_samples is not None and mut.shape[0] > int(max_samples):
         mut = mut.iloc[: int(max_samples)].copy()
         warn(f"Truncated to first max_samples={max_samples} samples for plotting.")
-
-    # group info
-    groups = None
-    if groupby is not None:
-        if groupby not in adata.obs.columns:
-            raise KeyError(f"groupby='{groupby}' not found in adata.obs")
-        groups = adata.obs.loc[mut.index, groupby].astype(str)
+    if groups is not None:
+        groups = groups.loc[mut.index]
 
     # sample ordering (B) + group blocks (A)
     if groups is not None and group_blocks:
@@ -335,21 +401,23 @@ def oncoprint(
 
     ax.set_facecolor(wt_color)
 
-    A = mut.to_numpy(dtype=int).T  # genes x samples
+    A = mut.to_numpy(dtype=float).T  # genes x samples
     for gi in range(n_genes):
         y = n_genes - 1 - gi  # top gene at top
-        muts = np.where(A[gi, :] == 1)[0]
-        if muts.size:
-            # rasterize rectangles for speed on large cohorts
-            for x in muts:
-                ax.add_patch(
-                    mpl.patches.Rectangle((x, y), 1, 1, facecolor=mut_color, edgecolor="none", rasterized=True)
-                )
+        for cells, color in ((A[gi] == 1, mut_color), (np.isnan(A[gi]), na_color)):
+            edges = np.flatnonzero(np.diff(np.r_[0, cells.astype(int), 0]))  # starts and ends of runs
+            if edges.size:
+                runs = list(zip(edges[::2], edges[1::2] - edges[::2]))
+                ax.broken_barh(runs, (y, 1), facecolors=color, edgecolor="none", rasterized=True)
 
     # grid
     ax.set_xlim(0, n_samples)
     ax.set_ylim(0, n_genes)
-    ax.set_xticks(np.arange(0, n_samples + 1, 1), minor=True)
+    ax.grid(False)
+    # Lines between samples only when a cell is wide enough; on large cohorts they would tint the
+    # wild-type cells and hide the difference from samples that were not called.
+    if width * 0.55 * 72 / n_samples >= 3:
+        ax.set_xticks(np.arange(0, n_samples + 1, 1), minor=True)
     ax.set_yticks(np.arange(0, n_genes + 1, 1), minor=True)
 
     ax.tick_params(axis="y", labelsize=max(7.0, fontsize * 0.85))
@@ -377,14 +445,23 @@ def oncoprint(
     ax.tick_params(axis="x", length=0)
     ax.tick_params(axis="y", length=0)
 
-    ax.set_xlabel("Samples")
+    has_uncalled = bool(mut.isna().any(axis=None))
+    if expr_df is None:
+        ax.set_xlabel(f"Samples (n={n_samples})", loc="right" if has_uncalled else "center")
     ax.set_ylabel("Mutations")
-    ax.set_title(title or "Oncoprint", pad=8, fontsize=max(10.0, fontsize * 1.15))
+    (ax if ax_top is None else ax_top).set_title(title or "Oncoprint", pad=8, fontsize=max(10.0, fontsize * 1.15))
 
     # side bar: frequency
     ax_bar = fig.add_subplot(gs[(0 if ax_top is None else 1), 1])
-    freq = mut.mean(axis=0).to_numpy(dtype=float)[::-1]
-    ax_bar.barh(np.arange(n_genes) + 0.5, freq, height=0.85)
+    freq = overall["frequency"].to_numpy(dtype=float)[::-1]
+    ax_bar.barh(np.arange(n_genes) + 0.5, np.nan_to_num(freq), height=0.85)
+    for k, (f, n) in enumerate(zip(freq, overall["called"].to_numpy()[::-1])):
+        label = f"{f:.0%} of {n}" if n else "no calls"
+        ax_bar.annotate(
+            label, (np.nan_to_num(f), k + 0.5), xytext=(3, 0), textcoords="offset points",
+            va="center", fontsize=max(6.0, fontsize * 0.7), annotation_clip=False,
+        )
+    ax_bar.grid(False)
     ax_bar.set_ylim(0, n_genes)
     ax_bar.set_yticks([])
     ax_bar.set_xlabel("Freq")
@@ -417,9 +494,11 @@ def oncoprint(
         for b in group_boundaries:
             ax_expr.axvline(b - 0.5, color="0.5", lw=1.2, alpha=0.8)
 
+        ax_expr.grid(False)
         ax_expr.set_yticks(np.arange(n_expr))
         ax_expr.set_yticklabels(expr_df.columns.astype(str).tolist(), fontsize=max(7.0, fontsize * 0.85))
         ax_expr.set_xticks([])
+        ax_expr.set_xlabel(f"Samples (n={n_samples})", loc="right" if has_uncalled else "center")
         ax_expr.tick_params(axis="y", length=0)
 
         # compact colorbar
@@ -428,7 +507,14 @@ def oncoprint(
         cb.set_label(("Z-score" if expr_zscore else "Expression"), rotation=90, fontsize=max(8.0, fontsize * 0.85))
         cb.ax.tick_params(labelsize=max(7.0, fontsize * 0.75))
 
-    fig.subplots_adjust(left=0.26, right=0.86, top=0.92, bottom=0.10)
+    fig.subplots_adjust(left=0.26, right=0.86, top=0.90, bottom=0.12)
+
+    if has_uncalled:
+        states = [("Mutated", mut_color), ("Wild type", wt_color), ("Not called", na_color)]
+        fig.legend(
+            handles=[mpl.patches.Patch(facecolor=c, edgecolor="0.6", label=s) for s, c in states],
+            loc="upper left", bbox_to_anchor=(0.25, 0.095), ncol=3, frameon=False, fontsize=max(7.0, fontsize * 0.8),
+        )
 
     # ---- SAFE SAVE (D): avoid matplotlib 2^16 px limit ----
     if save is not None:
@@ -453,4 +539,6 @@ def oncoprint(
     if show:
         plt.show()
 
+    if return_data:
+        return fig, ax, {"mutations": mut, "expression": expr_df, "groups": groups, "frequency": frequency}
     return fig, ax
