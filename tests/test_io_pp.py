@@ -341,3 +341,15 @@ def test_add_metadata_does_not_leave_the_obs_table_fragmented(counts_file, tmp_p
         warnings.simplefilter("error", pd.errors.PerformanceWarning)
         for i in range(5):
             a.obs[f"added{i}"] = 1.0
+
+
+def test_sparse_and_dense_counts_normalize_alike(adata_raw):
+    import scipy.sparse as sp
+
+    dense, sparse = adata_raw.copy(), adata_raw.copy()
+    sparse.X = sp.csr_matrix(sparse.X.astype(np.float32))
+    for a in (dense, sparse):
+        bk.pp.set_raw_counts(a)
+        bk.pp.normalize_cpm(a)
+        bk.pp.log1p(a)
+    np.testing.assert_allclose(sparse.layers["log1p_cpm"].toarray(), dense.layers["log1p_cpm"], rtol=1e-12)

@@ -23,6 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - `pl.km_2x2_interaction(interaction_p=True)` prints the interaction p-value.
 - **`tl.cluster_stability` and `pl.cluster_stability`** measure how reproducible Leiden clusters are when samples are left out, repeating gene
   selection, PCA and neighbors each time, with an optional comparison with simulated data without groups.
+- **`io.to_r` and `io.read_r_results`** export counts, annotations and design to R, and read DESeq2, edgeR and limma tables back.
 - `pp.one_per_patient` keeps one TCGA sample per patient.
 - `tl.de_glm` stores the samples, design matrix and size factors it used.
 
@@ -47,6 +48,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - `tl.de_glm(add_intercept=)` was removed: models without an intercept gave a meaningless contrast.
 
 ### Fixed
+- `pp.normalize_cpm` failed on sparse counts.
 - `pl.gene_panel_correlation_heatmap(cluster=True)`: the color bar numbers could fall outside the figure.
 - `tl.cox_univariate` and `tl.cox_interaction` failed with an unclear error when a covariate had missing values or its name had spaces.
   Incomplete samples are now left out before quantile cut-offs are computed, and reported.

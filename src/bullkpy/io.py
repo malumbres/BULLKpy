@@ -8,6 +8,7 @@ import pandas as pd
 import numpy as np
 import anndata as ad
 
+from ._r_bridge import read_r_results, to_r
 from .logging import info, warn
 
 __all__ = [
@@ -16,6 +17,8 @@ __all__ = [
     "read_metaprograms_xlsx",
     "save_signature_bank",
     "load_signature_bank",
+    "to_r",
+    "read_r_results",
 ]
 
 
