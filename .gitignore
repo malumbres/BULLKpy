@@ -75,3 +75,4 @@ CLAUDE.md
 
 # retired pan-cancer tutorial (kept locally)
 notebooks/BULLKpy_TCGA_example_notebook.ipynb
+.pixi/

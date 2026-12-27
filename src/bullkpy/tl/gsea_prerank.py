@@ -114,7 +114,7 @@ def gsea_preranked(
     key_added: str = "gsea",
     results_key: str = "results",
     gene_col: str = "gene",
-    score_col: str = "t",
+    score_col: str | None = None,
     ascending: bool = False,
     min_size: int = 5,
     max_size: int = 1000,
@@ -152,6 +152,10 @@ def gsea_preranked(
         raise TypeError("res must be a pandas DataFrame (your DE table).")
     if gene_col not in res.columns:
         raise KeyError(f"gene_col='{gene_col}' not found in res.columns.")
+    if score_col is None:  # the signed test statistic of tl.de / tl.de_glm, under its current or older names
+        score_col = next((c for c in ("stat", "t", "wald_z") if c in res.columns), None)
+        if score_col is None:
+            raise KeyError("No test statistic ('stat', 't' or 'wald_z') in res.columns; pass score_col=.")
     if score_col not in res.columns:
         raise KeyError(f"score_col='{score_col}' not found in res.columns.")
 
@@ -169,6 +173,8 @@ def gsea_preranked(
     rnk[gene_col] = rnk[gene_col].astype(str).str.upper()
     rnk[score_col] = pd.to_numeric(rnk[score_col], errors="coerce")
     rnk = rnk.dropna(subset=[score_col])
+    if len(rnk) < len(res):
+        info(f"GSEA ranking leaves out {len(res) - len(rnk)} of {len(res)} genes without a value in {score_col!r}.")
 
     # handle duplicates: keep best score by absolute value (common)
     if rnk[gene_col].duplicated().any():

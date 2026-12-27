@@ -2,15 +2,18 @@ from __future__ import annotations
 
 import numpy as np
 import pandas as pd
-import scipy.sparse as sp
 from scipy import stats
 import anndata as ad
 import warnings
+from typing import Literal
 
-from .._compat import is_categorical_like
 from ..logging import info
-from ._nb_utils import deseq2_size_factors, estimate_dispersion_mom, shrink_dispersion_to_trend
+from .._matrix import get_matrix as _get_matrix
 from .._stats import bh_fdr as _bh_fdr
+from ._design import Design, build_design, validate_counts
+from ._deseq2 import run_deseq2
+from ._nb_utils import deseq2_size_factors, estimate_dispersion_mom, shrink_dispersion_to_trend
+from .de import warn_nb_glm
 
 
 def de_glm(
@@ -18,51 +21,95 @@ def de_glm(
     *,
     formula: str,
     contrast: tuple[str, str, str] | None = None,
-    # contrast = ("Subtype", "Basal", "Luminal") meaning Basal - Luminal
+    engine: Literal["deseq2", "nb_glm"] = "deseq2",
     layer_counts: str = "counts",
+    alpha: float = 0.05,
     shrink_dispersion: bool = True,
     prior_df: float = 10.0,
     key_added: str = "de_glm",
-    add_intercept: bool = True,
+    n_cpus: int | None = 1,
 ) -> None:
     """
-    NB-GLM DE with design matrix from a formula and a contrast.
+    Differential expression with covariates: a count model with a design formula and a contrast.
 
-    Example:
-      bk.tl.de_glm(adata, formula="~ Subtype + Batch", contrast=("Subtype","Basal","Luminal"))
+    Example::
 
-    Stores:
-      adata.uns[key_added][contrast_name] = dict(method/params/results)
+        bk.tl.de_glm(adata, formula="~ Subtype + Batch + purity", contrast=("Subtype", "Basal", "Luminal"))
+
+    Parameters
+    ----------
+    formula
+        ``"~ A + B + ..."`` with columns of ``adata.obs``. Text, categorical and boolean columns are
+        categorical, numeric columns are continuous. Interactions are not supported.
+    contrast
+        ``(variable, group, reference)``. The variable must be in the formula and is always
+        treated as categorical, also when stored as 0/1. A level that does not exist raises an error.
+    engine
+        ``"deseq2"`` (default) runs DESeq2 through PyDESeq2. ``"nb_glm"`` is the approximate
+        built-in model that was the only option before 0.4.
+    layer_counts
+        Raw integer counts.
+    alpha
+        Significance level that DESeq2's independent filtering is optimized for.
+    shrink_dispersion, prior_df
+        Dispersion shrinkage of ``"nb_glm"``; ignored by ``"deseq2"``.
+    n_cpus
+        Processes used by ``"deseq2"``.
+
+    Notes
+    -----
+    Samples with a missing value in any formula term are dropped and the number is reported.
+    All remaining samples are used to fit the model, including groups outside the contrast.
+
+    ``adata.uns[key_added][f"{variable}:{group}_vs_{reference}"]`` holds the result table (columns as
+    in :func:`bullkpy.tl.de`) with the samples, coefficient names and design matrix used.
     """
-    try:
-        import statsmodels.api as sm
-    except Exception as e:
-        raise ImportError(
-            "de_glm requires statsmodels. Install with:\n  pip install statsmodels\n"
-            f"Original error: {e}"
-        )
-
+    if engine not in ("deseq2", "nb_glm"):
+        raise ValueError(f"engine must be 'deseq2' or 'nb_glm', not {engine!r}")
     if layer_counts not in adata.layers:
         raise KeyError(f"layer_counts='{layer_counts}' not found in adata.layers")
-
-    info(f"DE GLM (NB) with formula={formula!r}, layer_counts={layer_counts!r}")
-
-    # Build design matrix
-    X, coef_names = _design_matrix_from_formula(adata.obs, formula, add_intercept=add_intercept)
-
-    # Determine which coefficient to test (simple main-effect contrast)
     if contrast is None:
-        raise ValueError("contrast is required for now, e.g. ('Subtype','Basal','Luminal').")
+        raise ValueError("contrast is required, e.g. ('Subtype', 'Basal', 'Luminal').")
 
-    var, level_a, level_b = contrast
-    c = _contrast_vector(coef_names, var, level_a, level_b)
+    info(f"DE GLM ({engine}) with formula={formula!r}, layer_counts={layer_counts!r}")
+    design = build_design(adata.obs, formula, contrast)
+    Y = _get_matrix(adata, layer_counts)[design.keep]
+    validate_counts(Y, layer=layer_counts, integer=engine == "deseq2")
 
-    # Counts matrix
-    Y = adata.layers[layer_counts]
-    if sp.issparse(Y):
-        Y = Y.toarray()
-    Y = np.asarray(Y, dtype=float)
+    if engine == "deseq2":
+        res, size_factors = run_deseq2(Y, adata.var_names, design, alpha=alpha, n_cpus=n_cpus)
+        params = {"alpha": float(alpha)}
+    else:
+        warn_nb_glm()
+        res, size_factors = _fit_nb_glm(
+            Y, adata.var_names, design, shrink_dispersion=shrink_dispersion, prior_df=prior_df
+        )
+        params = {"shrink_dispersion": bool(shrink_dispersion), "prior_df": float(prior_df)}
+    res["wald_z"] = res["stat"]  # name used before 0.4
 
+    var, level_a, level_b = (str(x) for x in contrast)
+    contrast_name = f"{var}:{level_a}_vs_{level_b}"
+    adata.uns.setdefault(key_added, {})
+    adata.uns[key_added][contrast_name] = {
+        "method": engine,
+        "formula": formula,
+        "contrast": {"var": var, "level_a": level_a, "level_b": level_b},
+        "layer_counts": layer_counts,
+        **params,
+        "samples": design.matrix.index.to_numpy(dtype=str),
+        "coef_names": list(design.matrix.columns),
+        "design_matrix": design.matrix.to_numpy(),
+        "size_factors": size_factors,
+        "results": res,
+    }
+    info(f"Stored DE GLM results in adata.uns['{key_added}']['{contrast_name}'].")
+
+
+def _fit_nb_glm(Y, genes, design: Design, *, shrink_dispersion: bool, prior_df: float):
+    """Gene-wise NB GLM with moment dispersions shrunk to a trend. Approximate; see ``tl.de``."""
+    import statsmodels.api as sm
+
+    X, c = design.matrix.to_numpy(), design.contrast
     # Size factors (DESeq2-style)
     sf = deseq2_size_factors(Y)
     offset = np.log(sf)
@@ -120,108 +167,16 @@ def de_glm(
 
     qval = _bh_fdr(pval)
 
-    # Approximate log2FC for the contrast (natural log -> log2)
-    log2fc = (beta @ c) / np.log(2)
-
-    contrast_name = f"{var}:{level_a}_vs_{level_b}"
     res = pd.DataFrame(
         {
-            "gene": adata.var_names.to_numpy(),
-            "log2FC": log2fc,
-            "wald_z": wald,
+            "gene": np.asarray(genes),
+            "log2FC": (beta @ c) / np.log(2),
+            "se_log2": se_c / np.log(2),
+            "stat": wald,
             "pval": pval,
             "qval": qval,
-            "dispersion": alpha_use,
             "mean_norm": mu,
+            "dispersion": alpha_use,
         }
     ).sort_values("qval", ascending=True)
-
-    adata.uns.setdefault(key_added, {})
-    adata.uns[key_added][contrast_name] = {
-        "method": "nb_glm_deseq2_like",
-        "formula": formula,
-        "contrast": {"var": var, "level_a": level_a, "level_b": level_b},
-        "coef_names": coef_names,
-        "layer_counts": layer_counts,
-        "shrink_dispersion": shrink_dispersion,
-        "prior_df": float(prior_df),
-        "results": res,
-    }
-
-    info(f"Stored DE GLM results in adata.uns['{key_added}']['{contrast_name}'].")
-
-
-def _design_matrix_from_formula(obs: pd.DataFrame, formula: str, *, add_intercept: bool = True):
-    """
-    Minimal formula parser for: "~ A + B + C"
-    Treats columns as categorical if dtype is category/object, else numeric.
-    """
-    f = formula.strip()
-    if not f.startswith("~"):
-        raise ValueError("formula must start with '~', e.g. '~ Subtype + Batch'")
-
-    terms = [t.strip() for t in f[1:].split("+") if t.strip()]
-    if not terms:
-        raise ValueError("formula has no terms")
-
-    X_parts = []
-    names = []
-
-    if add_intercept:
-        X_parts.append(np.ones((obs.shape[0], 1), dtype=float))
-        names.append("Intercept")
-
-    for t in terms:
-        if t not in obs.columns:
-            raise KeyError(f"'{t}' not found in adata.obs")
-
-        s = obs[t]
-        if is_categorical_like(s):
-            cats = s.astype("category")
-            # one-hot encode, drop first level as reference
-            levels = list(cats.cat.categories)
-            ref = levels[0]
-            for lev in levels[1:]:
-                col = (cats == lev).to_numpy(dtype=float).reshape(-1, 1)
-                X_parts.append(col)
-                names.append(f"{t}[{lev}]")
-        else:
-            col = pd.to_numeric(s).to_numpy(dtype=float).reshape(-1, 1)
-            X_parts.append(col)
-            names.append(t)
-
-    X = np.concatenate(X_parts, axis=1)
-    return X, names
-
-
-def _contrast_vector(coef_names: list[str], var: str, level_a: str, level_b: str) -> np.ndarray:
-    """
-    For categorical var with dummy columns var[level], reference is first category (not in coef_names).
-    Contrast returns (level_a - level_b) in coefficient space.
-
-    If one of the levels is the reference, it is handled automatically.
-    """
-    # Detect dummy name format
-    def name_for(level: str) -> str:
-        return f"{var}[{level}]"
-
-    c = np.zeros(len(coef_names), dtype=float)
-
-    a_name = name_for(level_a)
-    b_name = name_for(level_b)
-
-    # If level is reference (dropped), it has no coefficient; effect is 0 in that dimension
-    if a_name in coef_names:
-        c[coef_names.index(a_name)] += 1.0
-    if b_name in coef_names:
-        c[coef_names.index(b_name)] -= 1.0
-
-    if not np.any(c):
-        # both are reference? or var not categorical as expected
-        raise ValueError(
-            f"Could not build contrast for {var} {level_a} vs {level_b}. "
-            f"Available coefficients: {coef_names}"
-        )
-    return c
-
-
+    return res, sf

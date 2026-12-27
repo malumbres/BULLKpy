@@ -48,7 +48,7 @@ def compute(adata, genes: list[str]) -> dict:
     res = adata.uns["de"]["Subtype_Basal_vs_Luminal"]["results"]
     out["de_welch"] = _table(res, ["log2FC", "t", "pval", "qval"])
 
-    bk.tl.de_glm(adata, formula="~ Subtype", contrast=("Subtype", "Basal", "Luminal"))
+    bk.tl.de_glm(adata, formula="~ Subtype", contrast=("Subtype", "Basal", "Luminal"), engine="nb_glm")
     res = adata.uns["de_glm"]["Subtype:Basal_vs_Luminal"]["results"]
     out["de_glm"] = _table(res, ["log2FC", "wald_z", "pval", "qval"])
 

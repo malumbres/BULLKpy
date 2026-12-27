@@ -9,6 +9,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- **DESeq2 as the count model.** `tl.de(method="deseq2")` and `tl.de_glm` run DESeq2 through PyDESeq2. The test suite compares
+  them with R DESeq2 1.50 for two-group, small-sample, covariate and three-group designs. Needs Python 3.12 or newer, because
+  PyDESeq2 releases before 0.6 give wrong standard errors for low-count genes; on older Python the method raises an error.
+- `tl.de(method="wilcoxon")`, a tie-corrected Mann-Whitney test with a signed statistic.
+- All differential-expression tables share the columns `gene, log2FC, se_log2, stat, pval, qval, mean_norm`.
+- `tl.de_glm` stores the samples, design matrix and size factors it used.
+
+### Results may change
+- **`tl.de_glm` uses DESeq2 by default.** The previous model is `engine="nb_glm"`. It is approximate: its false discovery rate can exceed
+  the nominal level, and it now warns about this.
+- `tl.de(method="nb_glm")` ignored `shrink_dispersion` and `prior_df`; it now uses them. Results with the default values are the same.
+- `tl.de_glm` drops samples with missing covariates and raises an error for misspelled contrast levels, which were taken as the reference.
+- `pl.heatmap_de(sort_by="log2FC" or "t", mode="down")` showed the weakest down-regulated genes; it now shows the strongest.
+- `pl.ma` uses the mean over both groups for Welch results, not the mean of one group.
+
+### Changed
+- `tl.de()` without `method=` still runs Welch's *t*-test, with a `FutureWarning` asking for an explicit choice.
+- `tl.gsea_preranked` ranks by `stat` by default and reports how many genes had no value.
+- `tl.de_glm(add_intercept=)` was removed: models without an intercept gave a meaningless contrast.
+
 ### Fixed
 - **p-values of very strong effects were reported as exactly 0.** The Wald p-values in `tl.de(method="nb_glm")`,
   `tl.de_glm`, `tl.cox_multivariate(backend="statsmodels")` and the `batch_mode="meta"` correlation were computed as

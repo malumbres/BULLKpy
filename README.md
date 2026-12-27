@@ -147,7 +147,7 @@ bk.tl.cluster(adata, method="leiden", resolution=1.0)   # -> adata.obs["clusters
 bk.tl.cluster_metrics(adata, true_key="Subtype")
 
 # ---- differential expression -----------------------------------------
-bk.tl.de(adata, groupby="Subtype", group="Basal", reference="Luminal")
+bk.tl.de(adata, groupby="Subtype", group="Basal", reference="Luminal", method="deseq2")
 res = adata.uns["de"]["Subtype_Basal_vs_Luminal"]["results"]
 bk.pl.volcano(res)
 bk.pl.heatmap_de(adata, contrast="Subtype_Basal_vs_Luminal", groupby="Subtype")
@@ -224,8 +224,8 @@ bk.pl.rankplot_association(dfo)
 bk.pl.volcano_categorical(res)
 bk.tl.posthoc_per_gene(adata)
 # Marker genes and Differential expression
-bk.tl.de(adata)
-bk.tl.de_glm(adata)  # DESeq-like   
+bk.tl.de(adata, groupby="Subtype", group="Basal", reference="Luminal", method="deseq2")
+bk.tl.de_glm(adata, formula="~ Subtype + Batch", contrast=("Subtype", "Basal", "Luminal"))
 bk.pl.volcano(res)
 bk.pl.rankplot(res)
 bk.pl.ma(res)

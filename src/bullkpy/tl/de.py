@@ -12,6 +12,19 @@ from ..logging import info
 from .._stats import bh_fdr as _bh_fdr
 from .._compat import group_labels as _group_labels
 from .._matrix import get_matrix as _get_matrix
+from ._design import build_design, validate_counts
+from ._deseq2 import run_deseq2
+
+_LOG2 = np.log(2.0)
+
+
+def warn_nb_glm() -> None:
+    warnings.warn(
+        "The built-in 'nb_glm' model is a fast approximation: its false discovery rate can exceed the nominal "
+        "level, most clearly with few samples per group. Use 'deseq2' for results you intend to report.",
+        UserWarning,
+        stacklevel=3,
+    )
 
 
 def de(
@@ -20,29 +33,66 @@ def de(
     groupby: str,
     group: str,
     reference: str,
-    method: Literal["welch_ttest", "nb_glm"] = "welch_ttest",
+    method: Literal["deseq2", "wilcoxon", "welch_ttest", "nb_glm"] | None = None,
     layer_counts: str = "counts",
     layer_expr: str = "log1p_cpm",
     key_added: str = "de",
     alpha: float = 0.05,
     shrink_dispersion: bool = True,
     prior_df: float = 10.0,
-    ) -> None:
-
+    n_cpus: int | None = 1,
+) -> None:
     """
     Two-group differential expression.
 
-    Stores results in:
-      adata.uns[key_added][f"{groupby}_{group}_vs_{reference}"] = DataFrame-like dict
+    Stores the table in ``adata.uns[key_added][f"{groupby}_{group}_vs_{reference}"]["results"]``;
+    read it with ``bk.get.de``. Positive ``log2FC`` and ``stat`` mean higher in `group`.
 
-    Methods
-    -------
-    welch_ttest:
-        Fast, exploratory; runs Welch t-test on `layer_expr` (default log1p_cpm).
-    nb_glm:
-        Proper bulk model; NB GLM on raw counts (layer_counts) with log(libsize) offset.
-        Requires statsmodels.
+    Parameters
+    ----------
+    groupby, group, reference
+        Column of ``adata.obs`` and the two groups to compare. Other samples are not used.
+    method
+        - ``"deseq2"``: DESeq2 Wald test on raw counts, run by PyDESeq2.
+        - ``"wilcoxon"``: two-sided Mann-Whitney test on `layer_expr`, tie-corrected.
+        - ``"welch_ttest"``: Welch t-test on `layer_expr`; fast, for exploration.
+        - ``"nb_glm"``: built-in approximate negative-binomial model; its false discovery
+          rate is not reliably controlled.
+
+        If omitted, ``"welch_ttest"`` is used and a ``FutureWarning`` asks for an explicit choice.
+    layer_counts
+        Raw integer counts, for ``"deseq2"`` and ``"nb_glm"``.
+    layer_expr
+        Natural-log expression (``pp.log1p`` output), for the other two methods.
+    alpha
+        Significance level that DESeq2's independent filtering is optimized for.
+    shrink_dispersion, prior_df
+        Dispersion shrinkage of ``"nb_glm"``; ignored by the other methods.
+    n_cpus
+        Processes used by ``"deseq2"``.
+
+    Notes
+    -----
+    Columns shared by all methods: ``gene``, ``log2FC``, ``se_log2`` (standard error of
+    log2FC; NaN for ``"wilcoxon"``), ``stat`` (signed, suitable for ranking genes), ``pval``,
+    ``qval`` (Benjamini-Hochberg) and ``mean_norm`` (mean normalized count, or mean of
+    `layer_expr` for the tests that use it).
+
+    With ``"deseq2"`` some genes have no p-value (no counts, or a count outlier) or no
+    q-value (independent filtering). They stay ``NaN``.
+
+    For covariates such as batch or purity, use :func:`bullkpy.tl.de_glm`.
     """
+    if method is None:
+        warnings.warn(
+            "tl.de() was called without method=; using 'welch_ttest'. Pass method= explicitly: "
+            "'deseq2' for raw counts, 'welch_ttest' to keep this result.",
+            FutureWarning,
+            stacklevel=2,
+        )
+        method = "welch_ttest"
+    if method not in ("deseq2", "wilcoxon", "welch_ttest", "nb_glm"):
+        raise ValueError(f"method must be 'deseq2', 'wilcoxon', 'welch_ttest' or 'nb_glm', not {method!r}")
     if groupby not in adata.obs.columns:
         raise KeyError(f"groupby='{groupby}' not found in adata.obs")
 
@@ -58,32 +108,32 @@ def de(
     contrast_key = f"{groupby}_{group}_vs_{reference}"
     adata.uns.setdefault(key_added, {})
 
-    if method == "welch_ttest":
-        res = _de_welch_ttest(adata, g_mask, r_mask, layer=layer_expr)
-        adata.uns[key_added][contrast_key] = {
-            "method": method,
-            "groupby": groupby,
-            "group": str(group),
-            "reference": str(reference),
-            "layer": layer_expr,
-            "results": res,
-        }
-        info(f"Stored DE results (welch_ttest) in adata.uns['{key_added}']['{contrast_key}'].")
-
+    entry = {"method": method, "groupby": groupby, "group": str(group), "reference": str(reference)}
+    if method in ("welch_ttest", "wilcoxon"):
+        test = _de_welch_ttest if method == "welch_ttest" else _de_wilcoxon
+        res = test(adata, g_mask, r_mask, layer=layer_expr)
+        entry["layer"] = layer_expr
     elif method == "nb_glm":
-        res = _de_nb_glm(adata, g_mask, r_mask, layer_counts=layer_counts)
-        adata.uns[key_added][contrast_key] = {
-            "method": method,
-            "groupby": groupby,
-            "group": str(group),
-            "reference": str(reference),
-            "layer_counts": layer_counts,
-            "results": res,
-        }
-        info(f"Stored DE results (nb_glm) in adata.uns['{key_added}']['{contrast_key}'].")
-
+        warn_nb_glm()
+        res = _de_nb_glm(
+            adata, g_mask, r_mask, layer_counts=layer_counts, shrink_dispersion=shrink_dispersion, prior_df=prior_df
+        )
+        entry.update(layer_counts=layer_counts, shrink_dispersion=bool(shrink_dispersion), prior_df=float(prior_df))
     else:
-        raise ValueError("method must be 'welch_ttest' or 'nb_glm'")
+        used = (g_mask | r_mask).to_numpy()
+        design = build_design(adata.obs.loc[used], f"~ {groupby}", (groupby, group, reference))
+        Y = _get_matrix(adata, layer_counts)[used]
+        validate_counts(Y, layer=layer_counts)
+        res, size_factors = run_deseq2(Y, adata.var_names, design, alpha=alpha, n_cpus=n_cpus)
+        entry.update(
+            layer_counts=layer_counts,
+            alpha=float(alpha),
+            samples=design.matrix.index.to_numpy(dtype=str),
+            size_factors=size_factors,
+        )
+    entry["results"] = res
+    adata.uns[key_added][contrast_key] = entry
+    info(f"Stored DE results ({method}) in adata.uns['{key_added}']['{contrast_key}'].")
 
 
 def _de_welch_ttest(
@@ -108,20 +158,64 @@ def _de_welch_ttest(
     t, p = stats.ttest_ind(Xg, Xr, axis=0, equal_var=False, nan_policy="omit")
 
     q = _bh_fdr(p)
+    se = np.sqrt(np.nanvar(Xg, axis=0, ddof=1) / len(Xg) + np.nanvar(Xr, axis=0, ddof=1) / len(Xr)) / _LOG2
 
     res = pd.DataFrame(
         {
             "gene": adata.var_names.to_numpy(),
             "log2FC": logfc,
+            "se_log2": se,
+            "stat": t,
             "t": t,
             "pval": p,
             "qval": q,
+            "mean_norm": np.concatenate([Xg, Xr]).mean(axis=0),
             "mean_group": mean_g,
             "mean_ref": mean_r,
         }
     ).sort_values("qval", ascending=True)
 
     return res
+
+
+def _de_wilcoxon(adata: ad.AnnData, g_mask, r_mask, *, layer: str = "log1p_cpm") -> pd.DataFrame:
+    """Two-sided Mann-Whitney test with tie and continuity corrections; ``stat`` is a signed z."""
+    info(f"DE (wilcoxon) on layer='{layer}'")
+    X = _get_matrix(adata, layer)
+    Xg, Xr = X[np.asarray(g_mask)], X[np.asarray(r_mask)]
+    n1, n2 = len(Xg), len(Xr)
+    n = n1 + n2
+    both = np.concatenate([Xg, Xr])
+    ranks = stats.rankdata(both, axis=0)
+    u = ranks[:n1].sum(axis=0) - n1 * (n1 + 1) / 2
+    diff = u - n1 * n2 / 2
+
+    ordered = np.sort(both, axis=0)
+    ties = np.empty(both.shape[1])
+    for j in range(both.shape[1]):
+        edges = np.flatnonzero(np.r_[True, ordered[1:, j] != ordered[:-1, j], True])
+        size = np.diff(edges).astype(float)
+        ties[j] = (size**3 - size).sum()
+    sd = np.sqrt(n1 * n2 / 12 * ((n + 1) - ties / (n * (n - 1))))
+    with np.errstate(divide="ignore", invalid="ignore"):
+        z = np.sign(diff) * np.maximum(np.abs(diff) - 0.5, 0) / sd
+    z[sd == 0] = np.nan  # the same value in every sample: nothing to test
+    p = 2 * stats.norm.sf(np.abs(z))
+
+    mean_g, mean_r = Xg.mean(axis=0), Xr.mean(axis=0)
+    return pd.DataFrame(
+        {
+            "gene": adata.var_names.to_numpy(),
+            "log2FC": (mean_g - mean_r) / _LOG2,
+            "se_log2": np.nan,
+            "stat": z,
+            "pval": p,
+            "qval": _bh_fdr(p),
+            "mean_norm": both.mean(axis=0),
+            "mean_group": mean_g,
+            "mean_ref": mean_r,
+        }
+    ).sort_values(["qval", "pval"], na_position="last")
 
 
 def _de_nb_glm(
@@ -134,7 +228,7 @@ def _de_nb_glm(
     prior_df: float = 10.0,
 ) -> pd.DataFrame:
     """
-    DESeq2-like NB Wald test:
+    Approximate NB Wald test (not DESeq2):
       - size factors (median-of-ratios)
       - gene-wise dispersion (MoM) + optional shrinkage to trend
       - NB GLM with offset(log(size_factor))
@@ -213,7 +307,9 @@ def _de_nb_glm(
     res = pd.DataFrame(
         {
             "gene": adata.var_names.to_numpy(),
-            "log2FC": coef / np.log(2),
+            "log2FC": coef / _LOG2,
+            "se_log2": se / _LOG2,
+            "stat": np.divide(coef, se, out=np.full(n_genes, np.nan), where=se > 0),
             "se": se,
             "pval": pval,
             "qval": qval,
