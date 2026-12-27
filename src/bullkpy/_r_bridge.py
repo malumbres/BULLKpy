@@ -330,7 +330,7 @@ def read_r_results(
     path = Path(path)
     sep = sep or ("\t" if any(s in (".tsv", ".txt") for s in path.suffixes) else ",")
     # Only empty fields and NA are missing: a gene can be called "nan" or "null"
-    raw = pd.read_csv(path, sep=sep, index_col=0, na_values={}, keep_default_na=False, dtype=str)
+    raw = pd.read_csv(path, sep=sep, index_col=0, keep_default_na=False, dtype=str)
     raw.index = raw.index.astype(str)
 
     names = _ENGINES[engine]
