@@ -103,11 +103,9 @@ Default: 20.
 This is the preferred method for most analyses.  
 
 **K-means clustering**   
-- Runs standard K-means in PCA space
+- Runs scikit-learn K-means in PCA space and keeps the best of 10 random starts
 - Uses only the first n_pcs dimensions
-- Faster and dependency-free, but:
-- Ignores graph structure
-- Less robust for complex manifolds
+- Ignores the neighbors graph and assumes compact clusters of similar size
 
 ## Stored results
 

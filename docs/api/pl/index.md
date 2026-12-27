@@ -10,6 +10,7 @@ axis_vs_dispersion
 boxplot_with_stats
 categorical_colors_array
 categorical_confusion
+cluster_stability
 corrplot
 plot_corr_scatter
 plot_corr_heatmap

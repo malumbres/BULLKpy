@@ -22,6 +22,7 @@ from .association_rankplots import (
 from .clustering_plots import (
     ari_resolution_heatmap,
     categorical_confusion,
+    cluster_stability,
 )
 from .corr_heatmap import (
     corr_heatmap,
@@ -163,6 +164,7 @@ __all__ = [
     "get_categorical_colors",
     "categorical_colors_array",
     "ari_resolution_heatmap",
+    "cluster_stability",
     "categorical_confusion",
     "association_heatmap",
     "boxplot_with_stats",

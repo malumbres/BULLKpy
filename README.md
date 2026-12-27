@@ -193,10 +193,12 @@ bk.tl.umap(adata)
 bk.tl.umap(adata, method="graph")
 bk.pl.umap(adata)
 # Clustering
-bk.tl.leiden_resolution_scan(adata)
+bk.tl.leiden_resolution_scan(adata, true_key="Project_ID")  # agreement with a known label
 bk.pl.ari_resolution_heatmap(adata)
 bk.tl.cluster(adata, method="leiden")
-bk.tl.cluster(adata, method="means")
+bk.tl.cluster(adata, method="kmeans")
+bk.tl.cluster_stability(adata)
+bk.pl.cluster_stability(adata)
 bk.tl.cluster_metrics(adata)
 # Genes and gene signatures
 bk.tl.score_genes(adata, signature)

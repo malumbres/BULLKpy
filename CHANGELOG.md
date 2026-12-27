@@ -21,6 +21,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - **`tl.cox_interaction` tests the interaction with a likelihood-ratio test**, stored in `adata.uns[key]["interaction_test"]`.
   `mode="continuous"` uses all samples instead of the lowest and highest quantiles.
 - `pl.km_2x2_interaction(interaction_p=True)` prints the interaction p-value.
+- **`tl.cluster_stability` and `pl.cluster_stability`** measure how reproducible Leiden clusters are when samples are left out, repeating gene
+  selection, PCA and neighbors each time, with an optional comparison with simulated data without groups.
 - `pp.one_per_patient` keeps one TCGA sample per patient.
 - `tl.de_glm` stores the samples, design matrix and size factors it used.
 
@@ -32,12 +34,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - **`pl.oncoprint` no longer draws missing mutation calls as wild type**, and its bars show mutated / called samples. Before, missing
   calls counted as wild type and the bars used only the samples left after `drop_all_wt` (TP53 in TCGA lung: 87% instead of 67%).
   Values other than 1, 0 or missing, unknown sort options and missing expression layers now raise an error.
+- `tl.cluster(method="kmeans")` uses scikit-learn and keeps the best of 10 random starts; it used a single start and could stop at a poor
+  solution.
 - `pl.heatmap_de(sort_by="log2FC" or "t", mode="down")` showed the weakest down-regulated genes; it now shows the strongest.
 - `pl.ma` uses the mean over both groups for Welch results, not the mean of one group.
 
 ### Changed
 - `tl.de()` without `method=` still runs Welch's *t*-test, with a `FutureWarning` asking for an explicit choice.
 - `pl.km_2x2_interaction` labels its log-rank p-value "any difference among four groups"; it is not a test of the interaction.
+- `tl.leiden_resolution_scan` is documented as agreement with a known label, not as a measure of stability.
 - `tl.gsea_preranked` ranks by `stat` by default and reports how many genes had no value.
 - `tl.de_glm(add_intercept=)` was removed: models without an intercept gave a meaningless contrast.
 

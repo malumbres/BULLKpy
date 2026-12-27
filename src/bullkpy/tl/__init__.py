@@ -7,6 +7,7 @@ from .pca import (
 from .neighbors import (
     neighbors,
 )
+from .stability import cluster_stability
 from .clustering import (
     cluster,
     cluster_metrics,
@@ -131,6 +132,7 @@ __all__ = [
     "rank_genes_groups",
     "adjusted_rand_index",
     "cluster_metrics",
+    "cluster_stability",
     "leiden_resolution_scan",
     "categorical_confusion",
     "score_genes",
