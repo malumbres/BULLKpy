@@ -209,3 +209,30 @@ def test_old_pydeseq2_is_refused(monkeypatch):
     monkeypatch.setattr(im, "version", lambda name: "0.5.4")
     with pytest.raises(ImportError, match="0.5.4 is installed"):
         require_pydeseq2()
+
+
+def test_absent_genes_are_reset_before_the_multiple_testing_correction():
+    pytest.importorskip("pydeseq2")
+    from scipy.stats import false_discovery_control
+
+    r = np.random.default_rng(1)
+    X = r.poisson(r.lognormal(4, 1, 300) * r.gamma(8, 1 / 8, (24, 300)))
+    X[:16, :5] = 0  # counts only in the third group
+    X[16:, :5] = 40
+    obs = pd.DataFrame({"g": np.repeat(["a", "b", "c"], 8)}, index=[f"s{i}" for i in range(24)])
+    a = ad.AnnData(X.astype(float), obs=obs, var=pd.DataFrame(index=[f"g{i}" for i in range(300)]))
+    a.layers["counts"] = a.X.copy()
+    bk.tl.de_glm(a, formula="~ g", contrast=("g", "b", "a"))
+    d = a.uns["de_glm"]["g:b_vs_a"]["results"].set_index("gene")
+    assert (d.loc[[f"g{i}" for i in range(5)], ["pval", "qval"]] == 1).all(axis=None)
+    d = d[d["qval"].notna()]
+    np.testing.assert_allclose(d["qval"], false_discovery_control(d["pval"]))
+
+
+@pytest.mark.parametrize("bad", [-1.0, np.nan])
+def test_nb_glm_rejects_impossible_counts(bad):
+    a = ad.AnnData(np.full((8, 5), 10.0), obs=pd.DataFrame({"g": ["a", "b"] * 4}, index=[f"s{i}" for i in range(8)]))
+    a.X[0, 0] = bad
+    a.layers["counts"] = a.X.copy()
+    with pytest.raises(ValueError, match="need raw counts"):
+        bk.tl.de(a, groupby="g", group="a", reference="b", method="nb_glm")

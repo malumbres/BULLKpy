@@ -115,6 +115,7 @@ def de(
         entry["layer"] = layer_expr
     elif method == "nb_glm":
         warn_nb_glm()
+        validate_counts(_get_matrix(adata, layer_counts)[(g_mask | r_mask).to_numpy()], layer=layer_counts, integer=False)
         res = _de_nb_glm(
             adata, g_mask, r_mask, layer_counts=layer_counts, shrink_dispersion=shrink_dispersion, prior_df=prior_df
         )
@@ -128,7 +129,10 @@ def de(
         entry.update(
             layer_counts=layer_counts,
             alpha=float(alpha),
+            formula=f"~ {groupby}",
             samples=design.matrix.index.to_numpy(dtype=str),
+            coef_names=list(design.matrix.columns),
+            design_matrix=design.matrix.to_numpy(),
             size_factors=size_factors,
         )
     entry["results"] = res

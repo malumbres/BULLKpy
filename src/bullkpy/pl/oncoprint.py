@@ -208,7 +208,8 @@ def oncoprint(
     Notes
     -----
     The bars show mutated / called samples. They are computed before `drop_all_wt`,
-    `drop_uncalled` and `max_samples` remove any sample, so they do not depend on what is drawn.
+    `drop_uncalled` and `max_samples` remove any sample, so they do not depend on those options.
+    With `groupby`, they describe the groups shown: samples without a group, or not in `group_order`, do not count.
     """
     for name, value in (("sort_samples", sort_samples), ("within_group_sort", within_group_sort)):
         if value not in ("mut_first", "burden", "none"):

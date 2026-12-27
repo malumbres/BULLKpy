@@ -74,6 +74,8 @@ def _check_names(names: pd.Index, what: str) -> list[str]:
     if len(dup):
         raise ValueError(f"{what} names must be unique; {len(dup)} are repeated, e.g. {dup[:3].tolist()}")
     bad = [x for x in out if x == "" or x != x.strip() or any(c in x for c in "\n\r\t\0")]
+    if _NA in out:
+        raise ValueError(f"{what} name {_NA!r} is reserved: it marks missing values in the export")
     if bad:
         raise ValueError(f"{what} names cannot be empty or contain tabs, line breaks or surrounding spaces: {bad[:3]}")
     return out
@@ -313,7 +315,7 @@ def read_r_results(
     Returns
     -------
     pd.DataFrame
-        Columns ``gene, log2FC, se_log2, stat, pval, qval, mean_norm``. edgeR and limma do not report a standard error, so
+        Columns ``gene, log2FC, se_log2, stat, pval, qval, mean_norm``, then any other columns of the file. edgeR and limma do not report a standard error, so
         ``se_log2`` is missing. For edgeR, ``stat`` is the signed square root of F or LR. ``mean_norm`` is the mean of normalized
         counts for DESeq2, and counts per million (``2**logCPM`` or ``2**AveExpr``) for edgeR and limma.
     """
@@ -355,6 +357,13 @@ def read_r_results(
             res["stat"] = np.sign(res["log2FC"]) * np.sqrt(np.clip(number(test), 0, None))
     if engine != "deseq2":
         res["mean_norm"] = 2 ** res["mean_norm"]
+    extra = [c for c in raw.columns if c not in names.values() and c not in res.columns]
+    for c in extra:  # engine-specific columns (F, LR, B, gene annotation) stay after the common ones
+        as_number = pd.to_numeric(raw[c].where(~raw[c].isin(["NA", "", "NaN"])), errors="coerce")
+        text = raw[c].mask(raw[c].isin(["NA", ""]))
+        res[c] = (as_number if as_number.notna().sum() == text.notna().sum() else text).to_numpy()
+    if extra:
+        info(f"{path.name}: kept additional columns {extra}")
     if res["stat"].isna().all():
         warn(f"{path.name} has no test statistic; ranking genes for enrichment will need score_col='log2FC'")
 

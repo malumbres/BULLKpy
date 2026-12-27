@@ -66,6 +66,15 @@ def test_forest_axis_names_the_unit(cohort):
     assert "per SD" in bk.pl.cox_forest_from_uns(cohort, key="c", show=False).get_xlabel()
 
 
+def test_samples_without_follow_up_are_counted_as_missing(cohort):
+    cohort.obs.iloc[20:30, cohort.obs.columns.get_loc("time")] = np.nan
+    cohort.obs.iloc[30:33, cohort.obs.columns.get_loc("time")] = 0
+    res, _ = bk.tl.cox_univariate(cohort, x_keys=["x"], covariates=["age at dx"], **S)
+    assert (res.loc[0, "n_missing"], res.loc[0, "n_used"]) == (25, 375)
+    bk.tl.cox_interaction(cohort, x_key="x", z_key="z", covariates=["age at dx"], mode="continuous", **S)
+    assert cohort.uns["cox_interaction"]["params"]["n_missing"] == 25
+
+
 def test_standardize_needs_a_continuous_predictor(cohort):
     with pytest.raises(ValueError, match="continuous"):
         bk.tl.cox_univariate(cohort, x_keys=["x"], x_mode="binary", standardize=True, **S)

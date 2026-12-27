@@ -1453,7 +1453,8 @@ def cox_univariate(
         range (for example an entropy between 0 and 1), where "per unit" is far outside the data and gives very
         large hazard ratios. The p-value does not change (without a penalty).
 
-    Samples with a missing value in the predictor, a covariate or the strata are left out of that model;
+    Samples with a missing value in the predictor, a covariate, the strata or the survival columns, or with a survival
+    time of 0 or less, are left out of that model;
     ``n_used``, ``events`` and ``n_missing`` report how many.
 
     Returns
@@ -1515,11 +1516,11 @@ def cox_univariate(
 
     for x_key in x_keys:
         df = base.join(obs[[x_key]], how="inner")
-        n_eligible = len(df)
+        n_eligible = adata.n_obs
         df = df.replace([np.inf, -np.inf], np.nan).dropna(subset=[x_key, *covariates, *strata_cols])
         n_missing = n_eligible - len(df)
         if n_missing:
-            info(f"cox_univariate: {x_key}: {n_missing} of {n_eligible} samples left out (missing values)")
+            info(f"cox_univariate: {x_key}: {n_missing} of {n_eligible} samples left out (missing values or no follow-up time)")
 
         if x_mode == "continuous":
             df["x"] = df[x_key].astype(float)
@@ -1744,7 +1745,7 @@ def cox_interaction(
     larger than the product of the separate effects. x (or z) alone is the effect when the other variable is low
     (binned) or at its mean (continuous).
 
-    Samples with a missing value in any model variable are left out.
+    Samples with a missing value in any model variable, or a survival time of 0 or less, are left out.
     """
     # lazy import to keep dependency optional until used
     from lifelines import CoxPHFitter
@@ -1779,7 +1780,7 @@ def cox_interaction(
 
     df = obs[cols].copy()
     df = df.replace([np.inf, -np.inf], np.nan).dropna(subset=[time_col, event_col])
-    n_eligible = int((df[time_col].astype(float) > 0).sum())
+    n_eligible = adata.n_obs
     df = df.dropna(subset=cols)
 
     # Coerce event to 0/1
@@ -1789,7 +1790,7 @@ def cox_interaction(
     df = df[df[time_col].astype(float) > 0].copy()
     n_missing = n_eligible - len(df)
     if n_missing:
-        info(f"cox_interaction: {n_missing} of {n_eligible} samples left out (missing values)")
+        info(f"cox_interaction: {n_missing} of {n_eligible} samples left out (missing values or no follow-up time)")
 
     # --- Binning helpers
     def _bin_extremes(s: pd.Series, lo: float, hi: float) -> pd.Series:

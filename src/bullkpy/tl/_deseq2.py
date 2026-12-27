@@ -56,6 +56,14 @@ def run_deseq2(
     )
     dds.deseq2()
     st = DeseqStats(dds, contrast=design.contrast, alpha=float(alpha), n_cpus=n_cpus, quiet=True)
+    # As in DESeq2's results(contrast=...): no counts in either group means no evidence of a change, whatever the
+    # other groups in the model contribute. Set before the multiple-testing correction, which uses these p-values.
+    both = design.group_mask | design.reference_mask
+    empty = (Y[both].sum(axis=0) == 0) & (Y.sum(axis=0) > 0)
+    if empty.any():
+        st.run_wald_test()
+        st.p_values[empty & st.p_values.notna().to_numpy()] = 1.0
+        st.statistics[empty] = 0.0
     # summary() prints the whole table, so its steps' output is captured.
     import contextlib
     import io
@@ -76,12 +84,7 @@ def run_deseq2(
         }
     )
 
-    # As in DESeq2's results(contrast=...): no counts in either group means no evidence of a change,
-    # whatever the other groups in the model contribute.
-    both = design.group_mask | design.reference_mask
-    empty = (Y[both].sum(axis=0) == 0) & (Y.sum(axis=0) > 0)
-    res.loc[empty, ["log2FC", "stat"]] = 0.0
-    res.loc[empty & res["pval"].notna().to_numpy(), "pval"] = 1.0
+    res.loc[empty, "log2FC"] = 0.0
 
     zero = Y.sum(axis=0) == 0
     n_outlier = int((res["pval"].isna().to_numpy() & ~zero).sum())

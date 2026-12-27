@@ -67,6 +67,7 @@ def test_export_files_and_manifest(a, tmp_path):
         (lambda a: a.layers.__setitem__("counts", a.layers["counts"].astype(float) * 2**31), {}, ValueError, "largest integer"),
         (lambda a: setattr(a, "var_names", ["g"] * a.n_vars), {}, ValueError, "unique"),
         (lambda a: setattr(a, "obs_names", ["a\tb", *a.obs_names[1:]]), {}, ValueError, "tabs"),
+        (lambda a: setattr(a, "var_names", ["__NA__", *a.var_names[1:]]), {}, ValueError, "reserved"),
         (None, {"design": "~ stage"}, ValueError, "missing for 4 samples"),
         (None, {"design": "~ nope"}, KeyError, "nope"),
         (None, {"design": "type"}, ValueError, "one-sided"),
@@ -166,6 +167,7 @@ def test_round_trip_through_r(a, tmp_path):
     for e, t in tables.items():
         t = t.set_index("gene").loc[a.var_names]
         assert t["log2FC"].iloc[:60].median() == pytest.approx(np.log2(3), abs=0.4), e
+        assert {"deseq2": "gene", "edger": "F", "limma": "B"}[e] in tables[e].columns, e
         assert (np.sign(t["stat"]) == np.sign(t["log2FC"])).all(), e
         if e != "deseq2":
             assert np.corrcoef(np.log(t["mean_norm"]), np.log(cpm + 1))[0, 1] > 0.98, e
