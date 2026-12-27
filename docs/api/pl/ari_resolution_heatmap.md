@@ -5,11 +5,11 @@
 
 ```
 
-Heatmap-style summary of clustering quality across Leiden resolutions.
+Agreement of clusters with a known annotation across Leiden resolutions.
 
 This function visualizes the output of a **Leiden resolution scan**
-(e.g. from `bk.tl.leiden_resolution_scan`) and helps identify
-stable or optimal resolutions based on clustering quality metrics.
+(from `bk.tl.leiden_resolution_scan`). It shows agreement with the annotation, not the stability of the clusters;
+for that see `bk.pl.cluster_stability`.
 
 ```{figure} /_static/ari_resolution_heatmap.png
 :alt: Violin plot example
@@ -24,7 +24,6 @@ Displays clustering quality (e.g. ARI, NMI, or Cramér’s V) as a single-row he
 - Annotates each cell with the metric value (and cluster count)
 - Designed to be compact, readable, and Scanpy-like. 
 
-This plot is ideal for resolution selection and reporting.  
 
 ## Expected input
 

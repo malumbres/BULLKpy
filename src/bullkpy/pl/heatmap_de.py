@@ -35,7 +35,7 @@ def heatmap_de(
     groups: Sequence[str] | None = None,
     top_n: int = 50,
     mode: Literal["up", "down", "both", "abs"] = "both",
-    sort_by: Literal["qval", "pval", "log2FC", "t"] = "qval",
+    sort_by: Literal["qval", "pval", "log2FC", "stat", "t"] = "qval",
     z_score: Literal["row", "none"] = "row",
     clip_z: float | None = 3.0,
     cmap: str = "vlag",
@@ -54,7 +54,7 @@ def heatmap_de(
         adata.uns[key][contrast][results_key]
 
     Expected DE columns:
-        ['gene', 'log2FC', 't', 'pval', 'qval', 'mean_group', 'mean_ref']
+        ['gene', 'log2FC', 'stat', 'pval', 'qval']
 
     - Heatmap values come from `layer` (default: log1p_cpm)
     - Gene selection uses DE table (default sort: qval)
@@ -96,11 +96,12 @@ def heatmap_de(
         # fallback
         sort_by = "qval" if "qval" in res.columns else ("pval" if "pval" in res.columns else "log2FC")
 
-    # p/q ascending, effect size descending
+    # p/q ascending; effect sizes and test statistics by magnitude, so that the strongest
+    # down-regulated genes are picked too
     if sort_by in {"qval", "pval"}:
         res = res.sort_values(sort_by, ascending=True)
     else:
-        res = res.sort_values(sort_by, ascending=False)
+        res = res.sort_values(sort_by, ascending=False, key=lambda s: s.abs())
 
     if mode == "up":
         pick = res[res["log2FC"] > 0].head(top_n)

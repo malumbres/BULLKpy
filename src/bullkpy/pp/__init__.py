@@ -10,7 +10,7 @@ from .sanitize import (
       make_h5ad_safe,
       ) 
 
-from .obs import standardize_tcga_obs, obs_map_categories
+from .obs import standardize_tcga_obs, obs_map_categories, one_per_patient
 
 __all__ = ["qc_metrics",
            "set_raw_counts", "normalize_cpm", "log1p",
@@ -20,5 +20,5 @@ __all__ = ["qc_metrics",
            "find_bad_obs_cols_by_write", "make_obs_h5ad_safe_strict",
            "find_bad_var_cols_by_write", "make_var_h5ad_safe_strict",
            "make_h5ad_safe",
-           "standardize_tcga_obs", "obs_map_categories",
+           "standardize_tcga_obs", "obs_map_categories", "one_per_patient",
           ]

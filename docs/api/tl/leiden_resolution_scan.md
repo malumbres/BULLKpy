@@ -5,7 +5,9 @@
 
 ```
 
-Scan Leiden clustering resolutions and score against a ground-truth annotation.
+Agreement of Leiden clusters with a known annotation, over a range of resolutions.
+
+This is not a measure of stability. For that, use `bk.tl.cluster_stability`.
 
 This utility evaluates **multiple Leiden resolutions** and quantifies how well
 the resulting clusters match a known categorical label
@@ -33,10 +35,9 @@ Optionally stores results in adata.uns.
 ## When to use
 
 Use leiden_resolution_scan when you want to:
-	•	Choose an optimal Leiden resolution
+	•	See at which resolution the clusters best match a known label
 	•	Benchmark clustering against known labels
 	•	Detect over- or under-clustering
-	•	Quantify clustering robustness across resolutions
 
 Typical use cases:
 	•	Validate clustering against known subtypes

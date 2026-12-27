@@ -12,6 +12,7 @@ categorical_association
 categorical_confusion
 cluster
 cluster_metrics
+cluster_stability
 correlation_redundancy_filter
 cox_fit_penalized
 cox_gene_association

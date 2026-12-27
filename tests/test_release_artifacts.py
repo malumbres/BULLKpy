@@ -87,7 +87,7 @@ def test_version_is_the_same_in_pyproject_citation_and_changelog():
 
 
 def test_dataset_checksums_match_the_local_manifest_when_there_is_one():
-    manifest = ROOT / "data" / "zenodo_tcga_lung" / "TCGA_lung_MANIFEST.tsv"
+    manifest = ROOT / "data" / "zenodo_tcga_lung_v2" / "TCGA_lung_MANIFEST.tsv"
     if not manifest.exists():
         pytest.skip("no local copy of the tutorial data")
     from bullkpy import datasets

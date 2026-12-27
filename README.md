@@ -33,7 +33,7 @@ https://pypi.org/project/bullkpy/
 pip install bullkpy
 ```
 
-BULLKpy requires **Python 3.10 or newer**. A plain `pip install bullkpy` installs everything the tutorials
+BULLKpy requires **Python 3.12 or newer**. A plain `pip install bullkpy` installs everything the tutorials
 need (UMAP, Leiden clustering, GSEA, survival analysis, networks). The one optional extra is
 `bullkpy[survival-ml]` for `pl.time_dependent_roc` (scikit-survival).
 
@@ -76,8 +76,9 @@ The data are downloaded once by `bk.datasets.tcga_lung()` (see *Data* below), or
 `bk.datasets.tcga_lung()` returns the TCGA lung cancer data used by the tutorials (1,108 open-access samples:
 567 LUAD and 541 LUSC) as an AnnData object with **integer counts**. The files are downloaded once from Zenodo
 into a cache folder and checked against their SHA-256. Data DOI:
-[10.5281/zenodo.23966459](https://doi.org/10.5281/zenodo.23966459) (always the latest version); version 1.0, the one
-downloaded by this release, is [10.5281/zenodo.23966460](https://doi.org/10.5281/zenodo.23966460).
+[10.5281/zenodo.23966459](https://doi.org/10.5281/zenodo.23966459) (always the latest version); version 2.0, the one
+downloaded by this release, is [10.5281/zenodo.25686454](https://doi.org/10.5281/zenodo.25686454). Do not use the
+counts of version 1.0: they include three HTSeq summary rows as if they were genes, which makes CPM values wrong.
 
 ```python
 import bullkpy as bk
@@ -88,11 +89,11 @@ adata = bk.datasets.tcga_lung(primary_only=True)  # primary tumours only
 
 *Provenance.* UCSC Xena distributes the GDC Pan-Cancer RNA-seq table (`GDC-PANCAN.htseq_counts.tsv`) as
 log2(count + 1). Integer counts were recovered as `2**x - 1` with
-[`scripts/make_tcga_lung_subset.py`](scripts/make_tcga_lung_subset.py). Every value was an integer to within
-floating-point precision (largest deviation 2.4e-7), except for 10 samples whose values were half-integers; those
+[`scripts/make_tcga_records.py`](scripts/make_tcga_records.py), and the HTSeq summary rows were
+removed. Every value was an integer to within floating-point precision (largest deviation 2.4e-7), except for 10 samples whose values were half-integers; those
 were rounded half-to-even and are listed in the dataset record. The recovered counts are consistent with the original
-GDC HTSeq counts but were not compared with the raw GDC files. Clinical annotation is from the TCGA Pan-Cancer
-Clinical Data Resource (Liu *et al.*, Cell 2018).
+GDC HTSeq counts but were not compared with the raw GDC files. Survival and age are from the TCGA Pan-Cancer
+Clinical Data Resource (Liu *et al.*, Cell 2018); the record lists the source of every other column.
 
 --- 
 ## 📦 Project structure
@@ -147,7 +148,7 @@ bk.tl.cluster(adata, method="leiden", resolution=1.0)   # -> adata.obs["clusters
 bk.tl.cluster_metrics(adata, true_key="Subtype")
 
 # ---- differential expression -----------------------------------------
-bk.tl.de(adata, groupby="Subtype", group="Basal", reference="Luminal")
+bk.tl.de(adata, groupby="Subtype", group="Basal", reference="Luminal", method="deseq2")
 res = adata.uns["de"]["Subtype_Basal_vs_Luminal"]["results"]
 bk.pl.volcano(res)
 bk.pl.heatmap_de(adata, contrast="Subtype_Basal_vs_Luminal", groupby="Subtype")
@@ -193,10 +194,12 @@ bk.tl.umap(adata)
 bk.tl.umap(adata, method="graph")
 bk.pl.umap(adata)
 # Clustering
-bk.tl.leiden_resolution_scan(adata)
+bk.tl.leiden_resolution_scan(adata, true_key="Project_ID")  # agreement with a known label
 bk.pl.ari_resolution_heatmap(adata)
 bk.tl.cluster(adata, method="leiden")
-bk.tl.cluster(adata, method="means")
+bk.tl.cluster(adata, method="kmeans")
+bk.tl.cluster_stability(adata)
+bk.pl.cluster_stability(adata)
 bk.tl.cluster_metrics(adata)
 # Genes and gene signatures
 bk.tl.score_genes(adata, signature)
@@ -224,8 +227,8 @@ bk.pl.rankplot_association(dfo)
 bk.pl.volcano_categorical(res)
 bk.tl.posthoc_per_gene(adata)
 # Marker genes and Differential expression
-bk.tl.de(adata)
-bk.tl.de_glm(adata)  # DESeq-like   
+bk.tl.de(adata, groupby="Subtype", group="Basal", reference="Luminal", method="deseq2")
+bk.tl.de_glm(adata, formula="~ Subtype + Batch", contrast=("Subtype", "Basal", "Luminal"))
 bk.pl.volcano(res)
 bk.pl.rankplot(res)
 bk.pl.ma(res)

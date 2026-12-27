@@ -15,125 +15,44 @@ Results are stored in `adata.uns` in a Scanpy-like structure and can be visualiz
 with downstream plotting functions such as `pl.volcano`, `pl.rankplot`, or used
 for GSEA.
 
-## What it does
+## Which method
 
-	•	Compares two groups of samples (group vs reference)
-	•	Supports fast exploratory and proper statistical models
-	•	Computes per-gene statistics (effect size, p-value, q-value, log2FC)
-	•	Stores results in a contrast-aware location in adata.uns
+| `method=` | Data | Use |
+|---|---|---|
+| `"deseq2"` | raw integer counts | DESeq2 Wald test, run by [PyDESeq2](https://github.com/scverse/PyDESeq2). |
+| `"wilcoxon"` | log expression | Mann-Whitney rank test. Makes no distributional assumption; needs more than a few samples per group. |
+| `"welch_ttest"` | log expression | Welch *t*-test. Fast, for exploration. |
+| `"nb_glm"` | raw counts | Built-in approximate model. Its false discovery rate can exceed the nominal level; not for reported results. |
 
-## Methods
+Always pass `method=`. Without it the function uses `"welch_ttest"` and warns.
 
-**welch_ttest** (default)
-	•	Welch two-sample t-test
-	•	Operates on normalized expression (default: log1p_cpm)
-	•	Fast and suitable for:
-	•	QC
-	•	exploratory analysis
-	•	visualization
-	•	Assumes approximately Gaussian data
+## Result table
 
-**Effect size**
-	•	Mean difference
-	•	log2 fold change
+`bk.get.de(adata, contrast)` returns the same columns for every method:
 
-**nb_glm**
-	•	Negative binomial GLM (bulk RNA-seq–appropriate)
-	•	Operates on raw counts
-	•	Includes library-size offset
-	•	Requires statsmodels
-	•	Slower but statistically rigorous
+| Column | Meaning |
+|---|---|
+| `gene` | gene name |
+| `log2FC` | log2 fold change, positive when higher in `group` |
+| `se_log2` | standard error of `log2FC` (`NaN` for `"wilcoxon"`) |
+| `stat` | signed test statistic; use it to rank genes for GSEA |
+| `pval`, `qval` | p-value and Benjamini-Hochberg q-value |
+| `mean_norm` | mean normalized count (count models) or mean of `layer_expr` |
 
-Recommended for:  
-	•	publication-quality DE
-	•	datasets with strong mean–variance relationships
+Extra columns depend on the method (`mean_group`, `mean_ref`, `dispersion`). `t` and natural-log `se` keep their
+names from before 0.4 and will be removed in a later release.
 
-## Parameters
-
-**groupby**   
-Column in adata.obs defining sample groups
-
-**group / reference**   
-Two categories to compare
-
-**method**  
-"welch_ttest" or "nb_glm"
-
-**layer_expr**   
-Expression layer for Welch test (default: "log1p_cpm")
-
-**layer_counts**   
-Raw count layer for NB GLM (default: "counts")
-
-**key_added**   
-Key under adata.uns where results are stored
-
-## Output structure
-
-Results are stored in:
-
-```python
-adata.uns[key_added][f"{groupby}_{group}_vs_{reference}"]
-```
-
-Each entry contains:
-
-```python
-{
-  "method": "...",
-  "groupby": "...",
-  "group": "...",
-  "reference": "...",
-  "layer": "...",           # or layer_counts
-  "results": DataFrame
-}
-```
-
-## Results table columns
-
-Typical columns include:
-	•	gene
-	•	log2FC
-	•	pval
-	•	qval
-	•	mean_group
-	•	mean_ref
-	•	t (Welch only)
-	•	stat (NB GLM only)
-
-(Exact columns depend on the method)
+With `"deseq2"`, genes without counts or with a count outlier have no p-value, and genes removed by independent
+filtering have no q-value. They stay `NaN`; plots leave them out or show them as not significant.
 
 ## Examples
 
-**Welch t-test (exploratory)**    
-
 ```python
-bk.tl.de(
-    adata,
-    groupby="Project_ID",
-    group="LUAD",
-    reference="LUSC",
-)
+bk.tl.de(adata, groupby="Project_ID", group="LUSC", reference="LUAD", method="deseq2")
+res = bk.get.de(adata, "Project_ID_LUSC_vs_LUAD")
 ```
 
-**NB GLM (rigorous bulk DE)**    
-
-```python
-bk.tl.de(
-    adata,
-    groupby="RB1_mut",
-    group="1.0",
-    reference="0.0",
-    method="nb_glm",
-)
-```
-
-## Access results
-
-```python
-res = adata.uns["de"]["RB1_mut_1.0_vs_0.0"]["results"]
-res.head()
-```
+To adjust for batch, purity or other covariates, use [`tl.de_glm`](de_glm.md).
 
 ## Plot results
 
@@ -150,10 +69,9 @@ bk.pl.rankplot(
 ```
 
 ## Notes
-	•	Requires ≥2 samples per group
-	•	welch_ttest assumes approximately normal expression
-	•	nb_glm is preferred when raw counts and library sizes are available
-	•	Multiple contrasts can be stored under the same key_added
+
+- At least two samples per group are required.
+- Several contrasts can be stored under the same `key_added`.
 
 ## See also
 	•	pl.volcano

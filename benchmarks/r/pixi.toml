@@ -1,0 +1,15 @@
+[workspace]
+name = "bullkpy-r-reference"
+description = "R tools used to check BULLKpy against DESeq2, edgeR and limma"
+channels = ["conda-forge", "bioconda"]
+platforms = ["osx-arm64", "linux-64"]
+
+[dependencies]
+r-base = ">=4.4"
+bioconductor-deseq2 = "*"
+bioconductor-edger = "*"
+bioconductor-limma = "*"
+bioconductor-summarizedexperiment = "*"
+r-matrix = "*"
+r-jsonlite = "*"
+r-survival = ">=3.8_12,<4"

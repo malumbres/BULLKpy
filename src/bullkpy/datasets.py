@@ -15,16 +15,16 @@ from .logging import info, warn
 
 __all__ = ["tcga_lung"]
 
-#: Zenodo record holding version 1.0 of the tutorial files. Cite the concept DOI
+#: Zenodo record holding version 2.0 of the tutorial files. Cite the concept DOI
 #: 10.5281/zenodo.23966459 (always the latest version); the files are fetched from this fixed version so the
 #: checksums below stay valid.
-ZENODO_RECORD: str | None = "23966460"
+ZENODO_RECORD: str | None = "25686454"
 
-#: SHA-256 of the files in the record (written by ``scripts/make_tcga_lung_subset.py``).
+#: SHA-256 of the files in the record (written by ``scripts/make_tcga_records.py``).
 _FILES = {
-    "TCGA_lung_counts.tsv.gz": "6c2a2da2bd35fe9339beaabfc1b2fa2a777222efcb0b6acfb9516f28b658a68f",
-    "TCGA_lung_genes.tsv": "74b16243d257c47ca6665c00add54057c47939d03db92db39383d312f2cead0b",
-    "TCGA_lung_metadata.tsv": "a32c03cf525ff867bb5f102ad8745c1ff05dc0a9824a655678dcf8686f41ac49",
+    "TCGA_lung_counts.tsv.gz": "1c71e5c7990d349bf9f423bd83e86fa8007f336edfd4fe1a60521a2574a326bc",
+    "TCGA_lung_genes.tsv": "cd55f4bb853bb1c65406a9a50f9363da78b46a6fb45a18daff1b02790586195e",
+    "TCGA_lung_metadata.tsv": "c6a035ccfb4258fe98e0e0741bd8c2eb9169a57c4fca6fe698f9dcf01cced092",
 }
 
 _SAMPLE_TYPE = {"01": "Primary", "02": "Recurrent", "11": "Normal"}
@@ -63,13 +63,14 @@ def tcga_lung(path: str | Path | None = None, *, primary_only: bool = False) -> 
 
     The data are the open-access TCGA samples from the UCSC Xena GDC Pan-Cancer hub. Xena
     distributes them as log2(count + 1); integer counts were recovered as ``2**x - 1`` (see
-    ``scripts/make_tcga_lung_subset.py``). All values were integers to within floating-point precision,
-    except for 10 samples whose values were half-integers; those were rounded, and their barcodes are in
+    ``scripts/make_tcga_records.py``), and the HTSeq summary rows were removed. All values were
+    integers to within floating-point precision, except for 10 samples whose values were half-integers; those were rounded, and their barcodes are in
     ``TCGA_lung_half_integer_samples.txt`` in the data record.
 
     The object has 1,108 samples (567 LUAD, 541 LUSC) and about 58,000 genes, with Ensembl IDs in
     ``.var["ensembl_id"]``, gene symbols as ``var_names`` (the Ensembl ID where there is no symbol),
-    the clinical annotation from the TCGA Pan-Cancer Clinical Data Resource in ``.obs``, and
+    the annotation in ``.obs`` (survival and age from the TCGA Pan-Cancer Clinical Data Resource, tumor purity,
+    leukocyte fraction, published subtypes and mutation calls of 29 genes), and
     ``.obs["Sample_type"]`` (Primary, Recurrent or Normal) derived from the sample barcode.
 
     Parameters

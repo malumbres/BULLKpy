@@ -33,7 +33,7 @@ def test_nb_de_strong_effect_has_positive_pvalue():
 
 def test_de_glm_strong_effect_has_positive_pvalue():
     adata = _strong_counts()
-    bk.tl.de_glm(adata, formula="~ grp", contrast=("grp", "B", "A"))
+    bk.tl.de_glm(adata, formula="~ grp", contrast=("grp", "B", "A"), engine="nb_glm")
     r = bk.get.de(adata, "grp:B_vs_A", key="de_glm").set_index("gene")
     assert 0 < r.loc["g0", "pval"] < 1e-30
     assert 0 < r.loc["g0", "qval"] < 1e-28

@@ -156,6 +156,77 @@ def ari_resolution_heatmap(
 
 
 
+def cluster_stability(
+    adata: ad.AnnData,
+    *,
+    key: str = "cluster_stability",
+    figsize: tuple[float, float] = (6.0, 5.0),
+    title: str | None = None,
+    save: str | Path | None = None,
+    show: bool = True,
+    ax: plt.Axes | None = None,
+):
+    """
+    Stability of Leiden clusters across resolutions, from :func:`bullkpy.tl.cluster_stability`.
+
+    The upper panel shows the median ARI between subsamples with its 5th-95th percentile range. When they were computed, it
+    also shows the range over datasets simulated without groups, runs that differ only in the random seed, and the
+    agreement with an annotation. The lower panel shows the number of clusters. With ``ax=`` only the upper panel is
+    drawn.
+
+    Returns
+    -------
+    (fig, axes)
+        `axes` is an array of two axes, or the single axes passed as `ax`.
+    """
+    set_style()
+    if key not in adata.uns:
+        raise KeyError(f"adata.uns[{key!r}] not found. Run bk.tl.cluster_stability(adata) first.")
+    res = adata.uns[key]
+    d = res["summary"].sort_values("resolution")
+    x = d["resolution"].to_numpy(float)
+
+    if ax is None:
+        fig, axes = plt.subplots(
+            2, 1, figsize=figsize, sharex=True, height_ratios=[3, 1], constrained_layout=True
+        )
+        top, low = axes
+    else:
+        fig, axes, top, low = ax.figure, ax, ax, None
+
+    top.fill_between(x, d["ari_p5"], d["ari_p95"], color="#1F77B4", alpha=0.2, lw=0)
+    top.plot(x, d["ari_median"], color="#1F77B4", marker="o", ms=4, label="Between subsamples (5th-95th percentile)")
+    if d["seed_ari"].notna().any():
+        top.plot(x, d["seed_ari"], color="#1F77B4", ls=":", label="Random seed only")
+    if d["annotation_ari"].notna().any():
+        name = res["params"].get("annotation_key") or "annotation"
+        top.plot(x, d["annotation_ari"], color="#D55E00", ls="--", label=f"Agreement with {name}")
+    null = res["null"]
+    if len(null):
+        g = null.groupby("resolution")["ari_median"]
+        lo, hi = g.min().reindex(x), g.max().reindex(x)
+        top.fill_between(x, lo, hi, color="0.5", alpha=0.35, lw=0)
+        top.plot(x, d["null_ari_median"], color="0.35", label=f"No groups ({null['dataset'].nunique()} simulated datasets)")
+    top.set_ylim(min(0.0, top.get_ylim()[0]), 1.02)
+    top.set_ylabel("Adjusted Rand index")
+    top.set_title(title or "Cluster stability")
+    top.legend(frameon=False, fontsize=9, loc="upper left", bbox_to_anchor=(1.01, 1.0))
+
+    if low is None:
+        top.set_xlabel("Leiden resolution")
+    else:
+        low.plot(x, d["n_clusters"], color="0.2", marker="o", ms=4)
+        low.set_ylim(0, float(d["n_clusters"].max()) * 1.15)
+        low.set_ylabel("Clusters")
+        low.set_xlabel("Leiden resolution")
+
+    if save is not None:
+        _savefig(fig, save)
+    if show:
+        plt.show()
+    return fig, axes
+
+
 def categorical_confusion(
     adata: ad.AnnData,
     *,

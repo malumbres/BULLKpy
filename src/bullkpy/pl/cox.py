@@ -1028,6 +1028,14 @@ def _set_xscale_and_limits(
         xmax_use = max(xmin_use * 1.05, xmax_use)
 
         ax.set_xlim(xmin_use, xmax_use)
+        if xmax_use / xmin_use < 10:
+            # Less than a decade: few powers of ten fall inside, so label round hazard ratios instead
+            from matplotlib.ticker import FixedLocator, FuncFormatter, MaxNLocator, NullLocator
+
+            ticks = [v for v in MaxNLocator(nbins=5, steps=[1, 2, 5, 10]).tick_values(xmin_use, xmax_use) if xmin_use <= v <= xmax_use]
+            ax.xaxis.set_major_locator(FixedLocator(ticks))
+            ax.xaxis.set_major_formatter(FuncFormatter(lambda v, _: f"{v:g}"))
+            ax.xaxis.set_minor_locator(NullLocator())
 
         # annotation position
         x_text = xmax_use * 1.05
@@ -1041,7 +1049,7 @@ def _set_xscale_and_limits(
     return x_text
 
 
-def _draw_forest(*, labels, HR, lo, hi, ptxt, title, xscale, xlim, figsize, ax, save, show):
+def _draw_forest(*, labels, HR, lo, hi, ptxt, title, xscale, xlim, figsize, ax, save, show, unit=""):
     """Forest plot of hazard ratios: points with 95% CI, p-values in a column right of the frame."""
     import textwrap
 
@@ -1065,7 +1073,7 @@ def _draw_forest(*, labels, HR, lo, hi, ptxt, title, xscale, xlim, figsize, ax, 
     ax.set_yticks(y)
     ax.set_yticklabels(labels)
     ax.set_ylim(-0.7, n - 1 + 0.7)  # empty space above and below the first and last rows
-    ax.set_xlabel("Hazard ratio (95% CI)")
+    ax.set_xlabel(f"Hazard ratio {unit} (95% CI)" if unit else "Hazard ratio (95% CI)")
     _set_xscale_and_limits(ax, xmin=np.nanmin(lo), xmax=np.nanmax(hi), xscale=xscale, xlim=xlim)
 
     # p-values sit outside the frame, in axes-fraction x and data y
@@ -1199,6 +1207,8 @@ def cox_forest_from_uns(
         ptxt = [_fmt_p(p) for p in df["p"].to_numpy(float)]
 
         params = payload.get("params", {})
+        units = set(df["unit"]) if "unit" in df.columns else set()
+        unit = units.pop() if len(units) == 1 else ""
         if title is None:
             time_key = params.get("time_col") or params.get("time_key", "")
             strata = params.get("strata")
@@ -1207,7 +1217,7 @@ def cox_forest_from_uns(
                 title += f" | stratified by {strata}"
         return _draw_forest(
             labels=labels, HR=HR, lo=lo, hi=hi, ptxt=ptxt, title=title,
-            xscale=xscale, xlim=xlim, figsize=figsize, ax=ax, save=save, show=show,
+            xscale=xscale, xlim=xlim, figsize=figsize, ax=ax, save=save, show=show, unit=unit,
         )
 
     # -----------------------
@@ -1681,6 +1691,7 @@ def km_2x2_interaction(
     # - dict: {group_label: color}
     # - list/tuple len>=4: mapped to canonical order
     palette: Optional[object] = None, ax: plt.Axes | None = None,
+    interaction_p: bool = False,
 ):
     """
     Kaplan–Meier plot for a 2x2 interaction: x low/high × z low/high
@@ -1690,6 +1701,12 @@ def km_2x2_interaction(
       - binary variables: directly use their two levels (no quantile binning)
       - palette control for the 4 curves
       - force_rebin to avoid reusing stale bins/group_col
+
+    Two different p-values can be printed:
+      - ``logrank=True``: is there any difference among the groups drawn? It can be small when only x, or only z, matters.
+      - ``interaction_p=True``: does the effect of x depend on z? This is a likelihood-ratio test of the product term in a
+        Cox model of the four groups (no covariates or strata). `tl.cox_interaction` with ``mode="continuous"`` uses all
+        samples and accepts covariates and strata, and is preferable for reporting.
     """
     import numpy as np
     import pandas as pd
@@ -1916,7 +1933,12 @@ def km_2x2_interaction(
     if ylim is not None:
         ax.set_ylim(*ylim)
 
-    # global log-rank across groups
+    def _p_text(p: float) -> str:
+        return f"p = {p:.2e}" if p < 1e-3 else f"p = {p:.3f}"
+
+    notes = []
+
+    # log-rank across the groups drawn
     logrank_p = None
     if logrank and df[group_col].nunique() >= 2:
         try:
@@ -1928,10 +1950,35 @@ def km_2x2_interaction(
             )
             logrank_p = float(res.p_value)
             if annotate_p:
-                txt = f"global log-rank p = {logrank_p:.2e}" if logrank_p < 1e-3 else f"global log-rank p = {logrank_p:.3f}"
-                ax.text(0.98, 0.02, txt, ha="right", va="bottom", transform=ax.transAxes, fontsize=9)
-        except Exception:
+                k = {2: "two", 3: "three", 4: "four"}.get(len(order), str(len(order)))
+                notes.append(f"Any difference among {k} groups: log-rank {_p_text(logrank_p)}")
+        except Exception as e:
+            warn(f"km_2x2_interaction: the log-rank test failed: {e}")
             logrank_p = None
+
+    interaction = None
+    if interaction_p:
+        labels = df[group_col].astype(str)
+        if set(labels) != set(canonical):
+            warn("km_2x2_interaction: the interaction test needs all four groups; not computed")
+        else:
+            from ..tl.cox import _interaction_lrt
+
+            d = pd.DataFrame(
+                {
+                    "time": df[time_col].astype(float).to_numpy(),
+                    "event": df[event_col].astype(int).to_numpy(),
+                    "x_bin": labels.str.startswith("X_high").astype(int).to_numpy(),
+                    "z_bin": labels.str.endswith("Z_high").astype(int).to_numpy(),
+                }
+            )
+            d["x_z"] = d["x_bin"] * d["z_bin"]
+            interaction = _interaction_lrt(d, time_col="time", event_col="event", main=["x_bin", "z_bin"], product="x_z")
+            if annotate_p and np.isfinite(interaction["pval"]):
+                notes.append(f"Interaction: Cox likelihood-ratio {_p_text(interaction['pval'])}")
+
+    if notes:
+        ax.text(0.98, 0.02, "\n".join(notes), ha="right", va="bottom", transform=ax.transAxes, fontsize=9)
 
     plt.tight_layout()
     if save:
@@ -1966,6 +2013,7 @@ def km_2x2_interaction(
             ),
             "group_sizes": df[group_col].value_counts().to_dict(),
             "logrank_p": logrank_p,
+            "interaction_test": interaction,
             "df_used": df,
         }
 

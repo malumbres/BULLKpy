@@ -9,7 +9,60 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- **DESeq2 as the count model.** `tl.de(method="deseq2")` and `tl.de_glm` run DESeq2 through PyDESeq2. The test suite compares
+  them with R DESeq2 1.50 for two-group, small-sample, covariate and three-group designs.
+- `tl.de(method="wilcoxon")`, a tie-corrected Mann-Whitney test with a signed statistic.
+- All differential-expression tables share the columns `gene, log2FC, se_log2, stat, pval, qval, mean_norm`.
+- `pl.oncoprint(return_data=True)` returns the plotted tables, with frequencies per gene and group.
+- **`tl.cox_univariate(standardize=True)`** gives hazard ratios per standard deviation. The table has new columns `unit`, `x_sd` and
+  `n_missing`, and a message appears when a predictor's range makes "per unit" hazard ratios meaningless.
+- **`tl.cox_interaction` tests the interaction with a likelihood-ratio test**, stored in `adata.uns[key]["interaction_test"]`.
+  `mode="continuous"` uses all samples instead of the lowest and highest quantiles.
+- `pl.km_2x2_interaction(interaction_p=True)` prints the interaction p-value.
+- **`tl.cluster_stability` and `pl.cluster_stability`** measure how reproducible Leiden clusters are when samples are left out, repeating gene
+  selection, PCA and neighbors each time, with an optional comparison with simulated data without groups.
+- **`io.to_r` and `io.read_r_results`** export counts, annotations and design to R, and read DESeq2, edgeR and limma tables back.
+- `pp.one_per_patient` keeps one TCGA sample per patient.
+- `tl.de_glm` stores the samples, design matrix and size factors it used.
+
+### Requirements
+- **Python 3.12 or newer** (was 3.10). PyDESeq2 releases that run on older Python give wrong standard errors for low-count genes.
+  On Python 3.10 or 3.11, pip installs BULLKpy 0.3.0.
+
+### Results may change
+- **`bk.datasets.tcga_lung()` downloads version 2.0 of the data** ([10.5281/zenodo.25686454](https://doi.org/10.5281/zenodo.25686454)).
+  Version 1.0, used by BULLKpy 0.3.0, has three HTSeq summary rows among the genes (median 33% of each library), so CPM and
+  values computed from CPM were wrong. Version 2.0 also has fewer annotation columns (47), each with a documented source.
+- **`tl.de_glm` uses DESeq2 by default.** The previous model is `engine="nb_glm"`. It is approximate: its false discovery rate can exceed
+  the nominal level, and it now warns about this.
+- `tl.de(method="nb_glm")` ignored `shrink_dispersion` and `prior_df`; it now uses them. Results with the default values are the same.
+- `tl.de_glm` drops samples with missing covariates and raises an error for misspelled contrast levels, which were taken as the reference.
+- **`pl.oncoprint` no longer draws missing mutation calls as wild type**, and its bars show mutated / called samples. Before, missing
+  calls counted as wild type and the bars used only the samples left after `drop_all_wt` (TP53 in TCGA lung: 87% instead of 67%).
+  Values other than 1, 0 or missing, unknown sort options and missing expression layers now raise an error.
+- `tl.cluster(method="kmeans")` uses scikit-learn and keeps the best of 10 random starts; it used a single start and could stop at a poor
+  solution.
+- `pl.heatmap_de(sort_by="log2FC" or "t", mode="down")` showed the weakest down-regulated genes; it now shows the strongest.
+- `pl.ma` uses the mean over both groups for Welch results, not the mean of one group.
+
+### Changed
+- `scripts/make_tcga_records.py` replaces `scripts/make_tcga_lung_subset.py`, and also builds the pan-cancer record
+  ([10.5281/zenodo.25687282](https://doi.org/10.5281/zenodo.25687282)).
+- `tl.de()` without `method=` still runs Welch's *t*-test, with a `FutureWarning` asking for an explicit choice.
+- `pl.km_2x2_interaction` labels its log-rank p-value "any difference among four groups"; it is not a test of the interaction.
+- `tl.leiden_resolution_scan` is documented as agreement with a known label, not as a measure of stability.
+- `tl.gsea_preranked` ranks by `stat` by default and reports how many genes had no value.
+- `tl.de_glm(add_intercept=)` was removed: models without an intercept gave a meaningless contrast.
+
 ### Fixed
+- `io.read_counts` kept the five HTSeq summary rows (`__no_feature`, `__ambiguous`, ...) as genes, which inflated library sizes. It now removes them and says so.
+- `tl.de(method="nb_glm")` accepted negative and missing counts.
+- `pp.normalize_cpm` failed on sparse counts.
+- `pl.gene_panel_correlation_heatmap(cluster=True)`: the color bar numbers could fall outside the figure.
+- `tl.cox_univariate` counted samples with a repeated name several times; repeated names now raise an error.
+- `tl.cox_univariate` and `tl.cox_interaction` failed with an unclear error when a covariate had missing values or its name had spaces.
+  Incomplete samples are now left out before quantile cut-offs are computed, and reported.
 - **p-values of very strong effects were reported as exactly 0.** The Wald p-values in `tl.de(method="nb_glm")`,
   `tl.de_glm`, `tl.cox_multivariate(backend="statsmodels")` and the `batch_mode="meta"` correlation were computed as
   `2 * (1 - cdf(|z|))`, which rounds to 0 once |z| exceeds about 8. They now use `2 * sf(|z|)`, so p-values stay

@@ -34,7 +34,7 @@ def cluster(
     Cluster samples.
 
     - Leiden: uses `adata.obsp['connectivities']` (requires igraph + leidenalg).
-    - KMeans fallback: clusters in PCA space (no extra deps).
+    - KMeans: scikit-learn k-means in PCA space, best of 10 random starts.
     """
     if method == "leiden":
         if "connectivities" not in adata.obsp:
@@ -108,34 +108,11 @@ def cluster(
         raise ValueError("method must be 'leiden' or 'kmeans'")
 
 
-def _kmeans(X: np.ndarray, k: int, random_state: int = 0, n_iter: int = 200) -> np.ndarray:
-    rng = np.random.default_rng(random_state)
-    n = X.shape[0]
-    k = max(2, min(k, n))
+def _kmeans(X: np.ndarray, k: int, random_state: int = 0) -> np.ndarray:
+    from sklearn.cluster import KMeans
 
-    # init: pick k random points
-    centers = X[rng.choice(n, size=k, replace=False)]
-
-    labels = np.zeros(n, dtype=int)
-    for _ in range(n_iter):
-        # assign
-        d2 = ((X[:, None, :] - centers[None, :, :]) ** 2).sum(axis=2)
-        new_labels = d2.argmin(axis=1)
-
-        if np.array_equal(new_labels, labels):
-            break
-        labels = new_labels
-
-        # update
-        for j in range(k):
-            mask = labels == j
-            if mask.any():
-                centers[j] = X[mask].mean(axis=0)
-            else:
-                centers[j] = X[rng.integers(0, n)]
-    return labels
-
-
+    k = max(2, min(k, X.shape[0]))
+    return KMeans(n_clusters=k, n_init=10, random_state=random_state).fit_predict(X)
 
 
 ##########################################################
@@ -182,9 +159,11 @@ def leiden_resolution_scan(
     seed: int = 0,
 ) -> pd.DataFrame:
     """
-    Scan multiple Leiden resolutions and score vs a ground-truth annotation.
-    Scan many Leiden resolutions and score against a 'true' categorical label
-    using ARI / NMI / Cramér’s V.
+    Agreement of Leiden clusters with a known label, over a range of resolutions
+    (ARI / NMI / Cramér’s V).
+
+    This is agreement with `true_key`, not stability: a resolution chosen here is chosen to match the label. For the
+    reproducibility of the clusters themselves see :func:`bullkpy.tl.cluster_stability`.
 
     Notes:
       - Uses bk.tl.neighbors() to build adata.obsp['connectivities'] if missing.

@@ -82,7 +82,7 @@ def test_de_glm_handles_string_dtype_covariates(adata):
     """pandas 3 stores string columns as `str`, not `object`; de_glm must still
     treat them as categorical rather than coercing them to numbers."""
     assert not pd.api.types.is_numeric_dtype(adata.obs["Subtype"])
-    bk.tl.de_glm(adata, formula="~ Subtype", contrast=("Subtype", "Basal", "Luminal"))
+    bk.tl.de_glm(adata, formula="~ Subtype", contrast=("Subtype", "Basal", "Luminal"), engine="nb_glm")
     assert "de_glm" in adata.uns
 
 

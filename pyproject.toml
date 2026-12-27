@@ -7,7 +7,7 @@ name = "bullkpy"
 version = "0.3.0"
 description = "Scanpy-like pipeline for bulk RNA-seq in Python"
 readme = "README.md"
-requires-python = ">=3.10"
+requires-python = ">=3.12"
 license = { file = "LICENSE" }
 authors = [{ name = "Marcos Malumbres", email = "mmalumbres@vhio.net" }]
 keywords = ["bulk-rnaseq", "tcga", "anndata", "scanpy", "bioinformatics"]
@@ -16,8 +16,6 @@ classifiers = [
   "Development Status :: 4 - Beta",
   "Programming Language :: Python :: 3",
   "Programming Language :: Python :: 3 :: Only",
-  "Programming Language :: Python :: 3.10",
-  "Programming Language :: Python :: 3.11",
   "Programming Language :: Python :: 3.12",
   "Programming Language :: Python :: 3.13",
   "License :: OSI Approved :: BSD License",
@@ -35,6 +33,10 @@ dependencies = [
   "seaborn>=0.13",
   "scikit-learn",
   "statsmodels",
+  # bk.tl.de(method="deseq2") and bk.tl.de_glm. Releases before 0.6 give wrong standard errors for
+  # low-count genes (checked against R DESeq2 in tests/test_de_engines.py); 0.7 needs Python 3.12,
+  # hence requires-python above.
+  "pydeseq2>=0.7.0",
   "gseapy",
   "lifelines",
   "openpyxl",
@@ -106,4 +108,4 @@ ignore = [
 
 [tool.black]
 line-length = 100
-target-version = ["py310"]
+target-version = ["py312"]

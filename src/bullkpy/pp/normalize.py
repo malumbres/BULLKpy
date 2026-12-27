@@ -54,11 +54,11 @@ def normalize_cpm(
     X = adata.layers[layer] if layer is not None else adata.X
 
     if sp.issparse(X):
-        X = X.tocsr()
+        X = X.tocsr().astype(float)
         libsize = np.asarray(X.sum(axis=1)).ravel()
         libsize = np.maximum(libsize, eps)
         scale = target_sum / libsize
-        X_norm = X.multiply(scale[:, None])
+        X_norm = X.multiply(scale[:, None]).tocsr()  # multiply returns COO, which AnnData cannot store
     else:
         libsize = X.sum(axis=1)
         libsize = np.maximum(libsize, eps)

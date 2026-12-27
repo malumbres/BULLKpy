@@ -50,7 +50,7 @@ def test_get_de_finds_results_in_either_store_with_either_separator(adata):
     import bullkpy as bk
 
     bk.tl.de(adata, groupby="Subtype", group="Basal", reference="Luminal")
-    bk.tl.de_glm(adata, formula="~ Subtype", contrast=("Subtype", "Basal", "Luminal"))
+    bk.tl.de_glm(adata, formula="~ Subtype", contrast=("Subtype", "Basal", "Luminal"), engine="nb_glm")
     a = bk.get.de(adata, "Subtype_Basal_vs_Luminal")
     b = bk.get.de(adata, "Subtype:Basal_vs_Luminal", key="de")
     c = bk.get.de(adata, "Subtype:Basal_vs_Luminal", key="de_glm")

@@ -16,6 +16,7 @@ make_obs_h5ad_safe_strict
 make_var_h5ad_safe_strict
 normalize_cpm
 obs_map_categories
+one_per_patient
 qc_metrics
 sanitize_metadata
 set_raw_counts
