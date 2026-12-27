@@ -66,6 +66,14 @@ def test_forest_axis_names_the_unit(cohort):
     assert "per SD" in bk.pl.cox_forest_from_uns(cohort, key="c", show=False).get_xlabel()
 
 
+def test_forest_axis_has_plain_numbers_on_a_narrow_range():
+    s = pd.DataFrame({"x_key": ["a", "b"], "HR": [0.95, 1.1], "HR_lower_95": [0.88, 1.02], "HR_upper_95": [1.03, 1.2], "p": [0.2, 0.01]})
+    ax = bk.pl.cox_forest_from_uns(None, uns={"summary": s}, show=False)
+    ax.figure.canvas.draw()
+    labels = [t.get_text() for t in ax.get_xticklabels() + ax.get_xticklabels(minor=True) if t.get_text()]
+    assert "1" in labels and len(labels) >= 3 and not any("10^" in x for x in labels)
+
+
 def test_samples_without_follow_up_are_counted_as_missing(cohort):
     cohort.obs.iloc[20:30, cohort.obs.columns.get_loc("time")] = np.nan
     cohort.obs.iloc[30:33, cohort.obs.columns.get_loc("time")] = 0

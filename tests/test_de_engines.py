@@ -211,8 +211,8 @@ def test_old_pydeseq2_is_refused(monkeypatch):
         require_pydeseq2()
 
 
+@needs_deseq2
 def test_absent_genes_are_reset_before_the_multiple_testing_correction():
-    pytest.importorskip("pydeseq2")
     from scipy.stats import false_discovery_control
 
     r = np.random.default_rng(1)

@@ -1028,6 +1028,14 @@ def _set_xscale_and_limits(
         xmax_use = max(xmin_use * 1.05, xmax_use)
 
         ax.set_xlim(xmin_use, xmax_use)
+        if xmax_use / xmin_use < 10:
+            # Less than a decade: few powers of ten fall inside, so label round hazard ratios instead
+            from matplotlib.ticker import FixedLocator, FuncFormatter, MaxNLocator, NullLocator
+
+            ticks = [v for v in MaxNLocator(nbins=5, steps=[1, 2, 5, 10]).tick_values(xmin_use, xmax_use) if xmin_use <= v <= xmax_use]
+            ax.xaxis.set_major_locator(FixedLocator(ticks))
+            ax.xaxis.set_major_formatter(FuncFormatter(lambda v, _: f"{v:g}"))
+            ax.xaxis.set_minor_locator(NullLocator())
 
         # annotation position
         x_text = xmax_use * 1.05
