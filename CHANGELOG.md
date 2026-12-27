@@ -31,6 +31,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   On Python 3.10 or 3.11, pip installs BULLKpy 0.3.0.
 
 ### Results may change
+- **`bk.datasets.tcga_lung()` downloads version 2.0 of the data** ([10.5281/zenodo.25686454](https://doi.org/10.5281/zenodo.25686454)).
+  Version 1.0, used by BULLKpy 0.3.0, has three HTSeq summary rows among the genes (median 33% of each library), so CPM and
+  values computed from CPM were wrong. Version 2.0 also has fewer annotation columns (47), each with a documented source.
 - **`tl.de_glm` uses DESeq2 by default.** The previous model is `engine="nb_glm"`. It is approximate: its false discovery rate can exceed
   the nominal level, and it now warns about this.
 - `tl.de(method="nb_glm")` ignored `shrink_dispersion` and `prior_df`; it now uses them. Results with the default values are the same.
@@ -44,6 +47,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - `pl.ma` uses the mean over both groups for Welch results, not the mean of one group.
 
 ### Changed
+- `scripts/make_tcga_records.py` replaces `scripts/make_tcga_lung_subset.py`, and also builds the pan-cancer record
+  ([10.5281/zenodo.25687282](https://doi.org/10.5281/zenodo.25687282)).
 - `tl.de()` without `method=` still runs Welch's *t*-test, with a `FutureWarning` asking for an explicit choice.
 - `pl.km_2x2_interaction` labels its log-rank p-value "any difference among four groups"; it is not a test of the interaction.
 - `tl.leiden_resolution_scan` is documented as agreement with a known label, not as a measure of stability.

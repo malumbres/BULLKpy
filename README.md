@@ -76,8 +76,9 @@ The data are downloaded once by `bk.datasets.tcga_lung()` (see *Data* below), or
 `bk.datasets.tcga_lung()` returns the TCGA lung cancer data used by the tutorials (1,108 open-access samples:
 567 LUAD and 541 LUSC) as an AnnData object with **integer counts**. The files are downloaded once from Zenodo
 into a cache folder and checked against their SHA-256. Data DOI:
-[10.5281/zenodo.23966459](https://doi.org/10.5281/zenodo.23966459) (always the latest version); version 1.0, the one
-downloaded by this release, is [10.5281/zenodo.23966460](https://doi.org/10.5281/zenodo.23966460).
+[10.5281/zenodo.23966459](https://doi.org/10.5281/zenodo.23966459) (always the latest version); version 2.0, the one
+downloaded by this release, is [10.5281/zenodo.25686454](https://doi.org/10.5281/zenodo.25686454). Do not use the
+counts of version 1.0: they include three HTSeq summary rows as if they were genes, which makes CPM values wrong.
 
 ```python
 import bullkpy as bk
@@ -88,11 +89,11 @@ adata = bk.datasets.tcga_lung(primary_only=True)  # primary tumours only
 
 *Provenance.* UCSC Xena distributes the GDC Pan-Cancer RNA-seq table (`GDC-PANCAN.htseq_counts.tsv`) as
 log2(count + 1). Integer counts were recovered as `2**x - 1` with
-[`scripts/make_tcga_lung_subset.py`](scripts/make_tcga_lung_subset.py). Every value was an integer to within
-floating-point precision (largest deviation 2.4e-7), except for 10 samples whose values were half-integers; those
+[`scripts/make_tcga_records.py`](scripts/make_tcga_records.py), and the HTSeq summary rows were
+removed. Every value was an integer to within floating-point precision (largest deviation 2.4e-7), except for 10 samples whose values were half-integers; those
 were rounded half-to-even and are listed in the dataset record. The recovered counts are consistent with the original
-GDC HTSeq counts but were not compared with the raw GDC files. Clinical annotation is from the TCGA Pan-Cancer
-Clinical Data Resource (Liu *et al.*, Cell 2018).
+GDC HTSeq counts but were not compared with the raw GDC files. Survival and age are from the TCGA Pan-Cancer
+Clinical Data Resource (Liu *et al.*, Cell 2018); the record lists the source of every other column.
 
 --- 
 ## 📦 Project structure
