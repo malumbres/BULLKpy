@@ -353,3 +353,32 @@ def test_sparse_and_dense_counts_normalize_alike(adata_raw):
         bk.pp.normalize_cpm(a)
         bk.pp.log1p(a)
     np.testing.assert_allclose(sparse.layers["log1p_cpm"].toarray(), dense.layers["log1p_cpm"], rtol=1e-12)
+
+
+# ------------------------------------------------- HTSeq summary rows
+HTSEQ_SUMMARY = ["__no_feature", "__ambiguous", "__too_low_aQual", "__not_aligned", "__alignment_not_unique"]
+
+
+@pytest.mark.parametrize("orientation", ["genes_by_samples", "samples_by_genes"])
+def test_read_counts_removes_htseq_summary_rows(tmp_path, monkeypatch, orientation):
+    messages = []
+    monkeypatch.setattr("bullkpy.io.warn", messages.append)
+    table = pd.DataFrame(
+        {"s1": [10, 0] + [500] * 5, "s2": [3, 7] + [900] * 5},
+        index=pd.Index(["g1", "g2"] + HTSEQ_SUMMARY, name="gene"),
+    )
+    path = tmp_path / "htseq.tsv"
+    (table if orientation == "genes_by_samples" else table.T).to_csv(path, sep="\t")
+
+    adata = bk.io.read_counts(path, orientation=orientation)
+
+    assert list(adata.var_names) == ["g1", "g2"]
+    assert list(adata.obs_names) == ["s1", "s2"]
+    assert adata.X.tolist() == [[10, 0], [3, 7]]
+    assert any("HTSeq summary" in m for m in messages)
+
+
+def test_read_counts_keeps_other_underscore_genes(tmp_path):
+    path = tmp_path / "counts.tsv"
+    pd.DataFrame({"s1": [1, 2]}, index=pd.Index(["__custom", "g1"], name="gene")).to_csv(path, sep="\t")
+    assert list(bk.io.read_counts(path).var_names) == ["__custom", "g1"]

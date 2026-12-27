@@ -11,6 +11,9 @@ import anndata as ad
 from ._r_bridge import read_r_results, to_r
 from .logging import info, warn
 
+#: Rows that ``htseq-count`` appends to its output. They count reads that were not assigned to a gene.
+_HTSEQ_SUMMARY = ("__no_feature", "__ambiguous", "__too_low_aQual", "__not_aligned", "__alignment_not_unique")
+
 __all__ = [
     "read_counts",
     "add_metadata",
@@ -48,6 +51,12 @@ def read_counts(
     -------
     AnnData
         AnnData object with samples in `.obs` and genes in `.var`.
+
+    Notes
+    -----
+    The five summary rows of ``htseq-count`` (``__no_feature``, ``__ambiguous``, ``__too_low_aQual``,
+    ``__not_aligned``, ``__alignment_not_unique``) are not genes and are removed, with a warning.
+    Left in, they are added to every library size and make CPM values wrong.
     """
     filename = Path(filename)
     info(f"Reading count matrix from {filename}")
@@ -65,6 +74,14 @@ def read_counts(
         raise ValueError(
             "orientation must be 'genes_by_samples' or 'samples_by_genes'"
         )
+
+    summary = df.columns.astype(str).isin(_HTSEQ_SUMMARY)
+    if summary.any():
+        warn(
+            f"Removed {summary.sum()} HTSeq summary rows that are not genes: "
+            f"{', '.join(df.columns[summary].astype(str))}"
+        )
+        df = df.loc[:, ~summary]
 
     # Basic sanity checks
     if df.index.has_duplicates:

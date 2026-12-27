@@ -56,6 +56,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - `tl.de_glm(add_intercept=)` was removed: models without an intercept gave a meaningless contrast.
 
 ### Fixed
+- `io.read_counts` kept the five HTSeq summary rows (`__no_feature`, `__ambiguous`, ...) as genes, which inflated library sizes. It now removes them and says so.
 - `tl.de(method="nb_glm")` accepted negative and missing counts.
 - `pp.normalize_cpm` failed on sparse counts.
 - `pl.gene_panel_correlation_heatmap(cluster=True)`: the color bar numbers could fall outside the figure.
